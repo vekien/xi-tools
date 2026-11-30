@@ -8,6 +8,8 @@ A zone DAT is large (8 MB+, ~1900 sections): mesh chunks (`0x2E`), the placement
 table (`0x1C` ZoneDef), textures (`0x20`), environment (`0x2F`), particles
 (`0x05`), sound pointers (`0x3D`), trigger volumes (`0x36` ZoneInteraction —
 sub-areas / zone lines / doors), directories (`0x01`). No skeleton/skinned mesh.
+A DAT xi-tools has tagged also carries a `0x0D` section after the root's closing `0x00`,
+out of the client's reach: see [tags.md](tags.md).
 
 > This page describes the **shipped** layout. The unreleased dev maps in `ROM/0/`
 > predate it — chained mesh groups and `0x54` placement records — and a parser

@@ -64,6 +64,7 @@ from xi.zone     import xi_patch_proto   as zone_patch_proto
 from xi.zone     import xi_package      as zone_package
 from xi.zone     import xi_import_collision as zone_import_collision
 from xi.zone     import xi_check as zone_check
+from xi.zone     import xi_tags as zone_tags
 from xi.zone     import xi_edit as zone_edit
 from xi.fx       import xi_list       as fx_list
 from xi.fx       import xi_dump         as fx_dump
@@ -442,6 +443,7 @@ zone.add_command(zone_package.cmd,            'package')
 zone.add_command(zone_import_collision.cmd,   'import-collision')
 zone.add_command(zone_check.cmd,              'check')
 zone.add_command(zone_edit.cmd,               'edit')
+zone.add_command(zone_tags.cmd,               'tags')
 zone_export.tree_cmd.hidden = True
 zone_list.cmd.hidden = True
 zone_inject.cmd.hidden = True

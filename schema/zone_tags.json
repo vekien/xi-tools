@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xi.tools/schema/zone_tags.json",
+  "title": "xi zone tags",
+  "description": "Renderer tags stored in a zone DAT, by mesh name: the JSON inside the DAT's tag section, and what `xi zone tags --json` prints. `meshes` is also what a zone change-set carries as `meshTags`. For a custom renderer (VanaCore); the game's client never reads it. See docs/zone/tags.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "meshes"
+  ],
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "xi.zone-tags.v1"
+    },
+    "meshes": {
+      "type": "object",
+      "description": "0x2E mesh name (1-16 printable ASCII characters) -> its tags. Every placement of the mesh shares them.",
+      "additionalProperties": {
+        "$ref": "#/$defs/record"
+      }
+    }
+  },
+  "$defs": {
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tags": {
+          "type": "array",
+          "description": "Words: what the mesh is, e.g. mirror, glass, wet, emissive.",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,31}$"
+          }
+        },
+        "props": {
+          "type": "object",
+          "description": "Values that go with the tags, e.g. reflect 0.9. Names follow the same rule as tags; text is at most 128 characters, without commas.",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "boolean",
+              "string"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schema": "xi.zone-tags.v1",
+      "meshes": {
+        "xi_mirror": {
+          "tags": [
+            "mirror"
+          ],
+          "props": {
+            "reflect": 0.9
+          }
+        },
+        "xi_pool": {
+          "tags": [
+            "wet",
+            "no_grass"
+          ]
+        }
+      }
+    }
+  ]
+}

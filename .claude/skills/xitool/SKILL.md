@@ -293,6 +293,7 @@ xi gear pose --race HumeMale --slots face=1,head=22,body=3  # with occluded skin
 ```bash
 xi zone export ROM/1/41 [--fbx] [--no-sky --no-vfx] [--objects] [--collision] [--base]
 xi zone check ROM10/1/8.DAT [--base 154] / xi zone check --all --no-notes   # structure + client limits
+xi zone tags ROM/1/41 [--set "xi_mirror=mirror, reflect=0.9"] [--clear]     # renderer tags (VanaCore) stored past the root's end
 xi zone import ROM/1/41 [edited.glb] [--prune] [--add-collision blocker.obj [--scale 0.1]]
 xi zone import-json zone-changes.json [--dry-run] [--pivot]   # editor change-set
 xi zone edit 244 --hue 180 [--texture "suny*:lightness=-70"] [--fog-end 120] [--dry-run]   # recolour in place

@@ -285,6 +285,7 @@ xi zone patch-proto         # convert a prototype zone's 0x54 placement records 
 xi zone import-collision    # replace/append the whole collision from an OBJ (--compact-buckets, --reset)
 xi zone edit                # recolour an existing zone in place (--hue, --texture, --range, --fog-tint …)
 xi zone check               # a zone model's structure + the client's limits (--all, --base ZONE, --json)
+xi zone tags                # renderer tags in a zone DAT, by mesh (--set "xi_mirror=mirror, reflect=0.9", --clear, --json)
 xi zone fx
 xi zone fx list
 

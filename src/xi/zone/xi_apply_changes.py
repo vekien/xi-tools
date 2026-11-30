@@ -10,6 +10,7 @@ Supports:
   vfx.remove         — splice out a 0x05 generator section entirely
   vfx.add            — duplicate an existing 0x05 generator with a new name + position
   meshTints          — scale a mesh's baked vertex colours by an RGB multiplier (xi_tint)
+  meshTags           — renderer tags per mesh, stored past the client's reach (xi_tags)
 
 JSON format (as exported by web/leveleditor via Changes > Export JSON):
 
@@ -1679,6 +1680,11 @@ def apply_changes_data(dat_path: Path, changes: dict, debug: bool = False, use_h
     if not dat_path.exists():
         raise FileNotFoundError(f"Zone DAT not found: {dat_path}")
 
+    # Renderer tags: checked before anything is written. Present (even empty) = exactly these
+    # tags; absent = whatever the DAT already carries stays.
+    from xi.zone.xi_tags import TagError, clean_tags, mesh_names, read_tags, strip_tags, with_tags
+    wanted_tags = clean_tags(changes["meshTags"]) if changes.get("meshTags") is not None else None
+
     # Load the key tables (needed for placement decrypt/re-encrypt)
     dll_path = Path(FFXI_DIR) / "FFXiMain.dll"
     if not dll_path.exists():
@@ -1756,12 +1762,23 @@ def apply_changes_data(dat_path: Path, changes: dict, debug: bool = False, use_h
                 glb_added += 1
                 if cid is not None:
                     resolved_by_xi[cid] = final_name
+                if wanted_tags and final_name != ch["name"] and ch["name"] in wanted_tags:
+                    wanted_tags.setdefault(final_name, wanted_tags[ch["name"]])   # renamed on import
             except Exception as exc:
                 click.echo(f"[placement] GLB '{ch['name']}' failed: {exc} — skipped", err=True)
                 glb_skipped += 1
 
     data = bytearray(out_path.read_bytes())
     _dbg(f"dat={out_path}  in_size={len(data)}")
+
+    # Take the tag section off the end while the rest is edited (the import step splices new
+    # sections in before the trailing end\0 run, which it must find there); it goes back last.
+    try:
+        tags = read_tags(data) if wanted_tags is None else wanted_tags
+    except TagError as exc:
+        click.echo(f"[tags] {exc} — dropped", err=True)
+        tags = {}
+    data = bytearray(strip_tags(data))
 
     results = {}
     plc_changes_in = changes.get("placements", [])
@@ -1839,6 +1856,17 @@ def apply_changes_data(dat_path: Path, changes: dict, debug: bool = False, use_h
     if mesh_tints:
         from xi.zone.xi_tint import tint_zone_meshes
         results["meshTints"] = tint_zone_meshes(data, mesh_tints, table1, table2)
+
+    # Renderer tags go on last, past the root's end\0 where the client never reads.
+    if tags or wanted_tags is not None:
+        have = mesh_names(data, table1, table2) if tags else set()
+        missing = sorted(set(tags) - have)
+        for name in missing:
+            click.echo(f"[tags] mesh '{name}' not in this DAT — skipped", err=True)
+        tags = {name: rec for name, rec in tags.items() if name in have}
+        data = bytearray(with_tags(data, tags))
+        results["meshTags"] = {"tagged": len(tags), "missing": missing}
+        _dbg(f"tags: {len(tags)} mesh(es), {len(missing)} not in this DAT")
 
     # Final point of no return: once these bytes hit disk the publish is committed.
     # A cancel here means we never started the write, so the DAT isn't corrupted mid-write.
