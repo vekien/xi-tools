@@ -5509,7 +5509,18 @@ def _zone_duplicate(params: dict) -> dict:
         for f in ws_src.iterdir():
             if not f.is_file() or f.name == "zone-meta.json":
                 continue
-            if f.name == "zone-changes.json" or f.suffix.lower() in (".glb", ".gltf"):
+            if f.name == "zone-changes.json":
+                # Point the copy at the new zone: the editor compares this field with the
+                # loaded zone, and Project Zones opens whatever zone it names.
+                try:
+                    changes = json.loads(f.read_text(encoding="utf-8"))
+                except (ValueError, OSError):
+                    _shutil.copy2(f, ws_new / f.name)
+                    continue
+                if isinstance(changes, dict):
+                    changes["zone"] = dat_url
+                (ws_new / f.name).write_text(json.dumps(changes, indent=2), encoding="utf-8")
+            elif f.suffix.lower() in (".glb", ".gltf"):
                 _shutil.copy2(f, ws_new / f.name)
 
     # DB migration — clone source zone's zone_settings + zone_weather.
