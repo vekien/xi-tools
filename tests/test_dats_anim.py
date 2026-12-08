@@ -408,3 +408,74 @@ def test_a_model_with_only_a_plays_routine_gets_one_cut_down_to_its_clip(gob):
     assert len(new) == 160 and new[-24:-8] == old[-16:]            # sec3 kept, after the one play
     assert run("undo", "goblin", "--yes").exit_code == 0
     assert gob["model"].read_bytes() == goblin
+
+
+START, END = bytes([0x01, 0x02]) + bytes(6), bytes([0x00, 0x02]) + bytes(6)
+
+
+def routine_of(tag: bytes, sec2: bytes) -> bytes:
+    """A routine in the retail layout (sec1 / sec2 at 64 / 80, sec3 after sec2) running ``sec2``."""
+    body = bytearray(0x40)
+    struct.pack_into("<4I", body, 0x10, 64, 80, 80 + len(sec2) + (-len(sec2) % 16), 1)
+    body[0x30:0x32] = b"\x00\x01"
+    body += sec2 + bytes(-len(sec2) % 16) + b"\x00\x01" + bytes(14)
+    return section(tag, 0x07, bytes(body))
+
+
+def qiqirn() -> bytes:
+    """A model with no routine to clone, as a qiqirn's (ROM4/2/53, ROM/189/39): pop0 runs another
+    routine (0x03), init is markers only; the routines come first, as there."""
+    runs = bytes([0x03, 0x04, 0, 0]) + bytes(4) + b"init" + bytes(4)
+    return (routine_of(b"pop0", START + runs + END) + routine_of(b"init", START + END)
+            + skeleton() + clip("idl0") + clip("wlk0"))
+
+
+def test_a_model_with_no_routine_to_clone_gets_one_built_from_scratch(gob):
+    """The routine is built in the one layout of the 195 retail single-clip routines measured:
+    160 bytes, sec1/sec2/sec3 at 64/80/144, start marker, one 40-byte play, end marker; the play
+    waits out its window (delay = window = totalDelay). It goes after the model's last routine."""
+    from xi.event.xi_event import _routine_sec2_commands
+    from xi.entity.anim.xi_schedule import find_clean_donor
+    q = qiqirn()
+    assert find_clean_donor(q) is None
+    gob["model"].write_bytes(q)
+    prepare_bank("--loops", "1")
+    r = run("build", "goblin")
+    assert r.exit_code == 0, r.output
+    assert "routine 'gbw0' built from scratch" in r.output
+    data = gob["model"].read_bytes()
+    assert names(data, 0x07) == ["pop0", "init", "gbw0"]
+    new = sec(data, 0x07, "gbw0")
+    assert len(new) == 160 and new[4:8] == struct.pack("<I", encode_section_meta(160, 0x07))
+    assert struct.unpack_from("<4I", new, 0x20) == (64, 80, 144, 20)
+    assert new[0x40:0x50] == new[0x90:] == b"\x00\x01" + bytes(14)
+    assert new[0x50:0x58] == START and new[0x80:0x90] == END + bytes(8)
+    assert new[0x58:0x5A] == b"\x05\x0a" and struct.unpack_from("<2f", new, 0x68) == (1.0, 1.0)
+    cmds = _routine_sec2_commands(data, "gbw0")
+    assert [(c["op"], c["ref"]) for c in cmds] == [(0x01, None), (0x05, "gbw?"), (0x00, None)]
+    play = cmds[1]
+    assert (play["delay"], play["dur"], play["maxLoops"], play["transIn"], play["transOut"]) == (20, 20, 1, 15, 15)
+    assert run("build", "goblin").exit_code == 0                  # a rebuild on top changes nothing
+    assert gob["model"].read_bytes() == data
+    assert run("undo", "goblin", "--yes").exit_code == 0
+    assert gob["model"].read_bytes() == q
+
+
+def test_schedule_add_and_create_build_from_scratch_too(gob):
+    from xi.entity.anim import xi_schedule as S
+    from xi.event.xi_event import _routine_sec2_commands
+    gob["model"].write_bytes(qiqirn())
+    said = []
+    info = S.add_schedule(gob["model"], "idl0", "tst0", loop=False, echo=said.append)
+    assert info["donor"] is None and "built from scratch" in said[0]
+    steps = [S.ScheduleStep("wlk0"), S.ScheduleStep("idl0")]
+    # The routine built is a clean single-clip one, so the next is cloned from it.
+    assert S.create_schedule(gob["model"], "sit1", steps, echo=said.append)["donor"] == "tst0"
+    gob["model"].write_bytes(qiqirn())
+    info = S.create_schedule(gob["model"], "sit0", steps, echo=said.append)
+    assert info["donor"] is None and "built from scratch" in said[-4]   # header, 2 clips, footer
+    data = gob["model"].read_bytes()
+    assert names(data, 0x07) == ["pop0", "init", "sit0"]
+    assert [(c["op"], c["ref"]) for c in _routine_sec2_commands(data, "sit0")] == [
+        (0x01, None), (0x05, "wlk?"), (0x05, "idl?"), (0x00, None)]
+    assert struct.unpack_from("<I", sec(data, 0x07, "sit0"), 0x2C)[0] == info["totalDelay"]

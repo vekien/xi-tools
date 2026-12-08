@@ -5,7 +5,8 @@
 The clip comes from a glTF (an ``xi anim export``, edited or authored in a DCC tool,
 imported as ``xi anim import --add`` does) or straight out of another DAT (``source``: a
 cutscene gesture bank's clip, its bytes copied under the new name). The routine is cloned
-from the model's simplest single-clip routine, as ``xi anim schedule add`` does.
+from the model's simplest single-clip routine, or built from scratch when it has none, as
+``xi anim schedule add`` does.
 
 Every build target gets the edit on its own copy of the DAT: the install's (``.base``
 kept), the pivot folder's (the install's copy when it has none), and with ``xi dats build
@@ -427,6 +428,9 @@ def build(action: dict, *, root: Path, target: str, gltf: Path | None = None, dr
                                                    trans_in=sched["blend"], trans_out=sched["blend"])
         except ValueError as e:
             raise AnimBuildError(f"{rel}: {e}")
+        if rinfo.get("donor") is None:
+            out["notes"].append(f"routine {tag!r} built from scratch: the model has no single-clip "
+                                "routine to clone")
         data, _how = _splice_routine(data, tag, section)
         touched[("routine", tag)] = {"plays": name, "loops": rinfo["maxLoops"], "blend": sched["blend"],
                                      "dur": rinfo["dur"]}
