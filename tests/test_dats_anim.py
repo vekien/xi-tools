@@ -479,3 +479,97 @@ def test_schedule_add_and_create_build_from_scratch_too(gob):
     assert [(c["op"], c["ref"]) for c in _routine_sec2_commands(data, "sit0")] == [
         (0x01, None), (0x05, "wlk?"), (0x05, "idl?"), (0x00, None)]
     assert struct.unpack_from("<I", sec(data, 0x07, "sit0"), 0x2C)[0] == info["totalDelay"]
+
+
+# ── the docs example (docs/anim/schedule.md): docs/anim/examples/qiqirn.json ──
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "docs" / "anim" / "examples" / "qiqirn.json"
+QIQIRNS = ("ROM4/2/53.DAT", "ROM/189/39.DAT")         # model ids 1581, 1736
+QIQIRN_BANK = "ROM/258/81.DAT"
+
+
+def qiqirn_bank() -> bytes:
+    """The DAT the example takes wz00 from (the retail one holds effect sections too)."""
+    return clip("wz00", 6, turn=0.5) + clip("wz01", 3, turn=0.25)
+
+
+@pytest.fixture
+def qiq(game: Path, tmp_path: Path, monkeypatch):
+    """The example's game files on synthetic bytes: both qiqirn models, the bank, and an HD
+    folder with its own copy of each model, as the HD pack has."""
+    import xi.xi_config as cfg
+    hd = tmp_path / "hd"
+    for rel in QIQIRNS:
+        put(game, rel, qiqirn())
+        put(hd, rel, qiqirn() + HD_TEX)
+    put(game, QIQIRN_BANK, qiqirn_bank())
+    monkeypatch.setattr(cfg, "FFXI_HD_DIR", str(hd))
+    return {rel: (game / Path(*rel.split("/")), hd / Path(*rel.split("/"))) for rel in QIQIRNS}
+
+
+def test_the_docs_example_is_valid_and_is_what_its_prepare_commands_write(qiq):
+    example = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    assert errors(load("package.json"), example) == []
+    for a in example["actions"]:
+        assert AB.validate_action(a) == [] and errors(load("anim.json"), a) == []
+    for target in ("ROM4/2/53", "ROM/189/39"):
+        r = run("prepare", "ROM/258/81", "--type", "anim", "--source-clip", "wz00", "--target", target,
+                "--clip", "gsa0", "--loops", "1", "--project", "qiqirn")
+        assert r.exit_code == 0, r.output
+    assert json.loads(Path("projects/qiqirn.json").read_text(encoding="utf-8")) == example
+
+
+def test_the_docs_example_builds_into_every_copy_and_undo_takes_it_out(qiq):
+    """``xi dats build`` on the example file as the docs run it (dry run, --hd, a rebuild, undo),
+    each with the outcome it should have: wz00's bytes as gsa0 in all four copies of the two
+    models, and a routine built from scratch that plays it once."""
+    import shutil
+    proj = Path("projects/qiqirn.json")
+    proj.parent.mkdir(exist_ok=True)
+    shutil.copyfile(EXAMPLE, proj)
+    example = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+
+    def untouched():
+        return all(inst.read_bytes() == qiqirn() and hd.read_bytes() == qiqirn() + HD_TEX
+                   for inst, hd in qiq.values())
+
+    r = run("build", "qiqirn", "--dry-run")
+    assert r.exit_code == 0, r.output
+    assert "has its own ROM4/2/53.DAT" in r.output and "build with --hd to change it too" in r.output
+    r = run("build", "qiqirn", "--hd", "--dry-run")
+    assert r.exit_code == 0, r.output
+    assert r.output.count("routine 'gsa0' built from scratch") == 4 and "Dry run" in r.output
+    assert untouched() and json.loads(proj.read_text(encoding="utf-8")) == example
+
+    r = run("build", "qiqirn", "--hd")
+    assert r.exit_code == 0, r.output
+    wz00 = sec(qiqirn_bank(), 0x2B, "wz00")
+    for inst, hd in qiq.values():
+        for p, orig in ((inst, qiqirn()), (hd, qiqirn() + HD_TEX)):
+            data = p.read_bytes()
+            assert p.with_name(p.name + ".base").read_bytes() == orig
+            assert names(data, 0x2B) == ["idl0", "wlk0", "gsa0"]
+            assert sec(data, 0x2B, "gsa0")[4:] == wz00[4:]           # wz00's bytes, renamed
+            assert names(data, 0x07) == ["pop0", "init", "gsa0"]
+            routine = sec(data, 0x07, "gsa0")
+            assert len(routine) == 160 and struct.unpack_from("<4I", routine, 0x20) == (64, 80, 144, 20)
+            play = play_cmd(data, "gsa0")
+            assert (play["ref"], play["delay"], play["dur"], play["maxLoops"], play["transIn"],
+                    play["transOut"]) == ("gsa?", 20, 20, 1, 15, 15)  # 2 x (6 - 1) / 0.5, once
+        assert sec(hd.read_bytes(), 0x20, "tex_") == HD_TEX          # still the HD pack's copy
+    results = {a["id"]: a["result"] for a in json.loads(proj.read_text(encoding="utf-8"))["actions"]}
+    assert set(results) == {"anim.rom4_2_53.gsa0", "anim.rom_189_39.gsa0"}
+    for res in results.values():
+        assert res["targets"] == ["dir", "hd"]
+        for root in ("dir", "hd"):
+            assert [(e["kind"], e["name"], e["retail"]) for e in res["roots"][root]] == [
+                ("clip", "gsa0", False), ("routine", "gsa0", False)]
+
+    once = {p: p.read_bytes() for pair in qiq.values() for p in pair}
+    r = run("build", "qiqirn", "--hd")
+    assert r.exit_code == 0 and "already built" in r.output
+    assert all(p.read_bytes() == data for p, data in once.items())
+
+    r = run("undo", "qiqirn", "--yes")
+    assert r.exit_code == 0, r.output
+    assert untouched() and not proj.exists()

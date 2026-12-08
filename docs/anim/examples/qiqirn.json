@@ -1,0 +1,42 @@
+{
+  "schema": "xi.dats.v1",
+  "name": "qiqirn",
+  "version": 1,
+  "roots": {
+    "standard": "projects/ffxi",
+    "hd": "projects/ffxi-hd",
+    "resources": "projects/resources"
+  },
+  "actions": [
+    {
+      "id": "anim.rom4_2_53.gsa0",
+      "type": "anim",
+      "target": {
+        "dat": "ROM4/2/53.DAT",
+        "animation": "gsa0"
+      },
+      "source": {
+        "dat": "ROM/258/81.DAT",
+        "clip": "wz00"
+      },
+      "schedule": {
+        "loops": 1
+      }
+    },
+    {
+      "id": "anim.rom_189_39.gsa0",
+      "type": "anim",
+      "target": {
+        "dat": "ROM/189/39.DAT",
+        "animation": "gsa0"
+      },
+      "source": {
+        "dat": "ROM/258/81.DAT",
+        "clip": "wz00"
+      },
+      "schedule": {
+        "loops": 1
+      }
+    }
+  ]
+}

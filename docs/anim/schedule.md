@@ -250,11 +250,77 @@ replaced by the one play (sec3's offset moves back by the bytes taken out, `tota
 restamped to the new play's delay), the way `schedule create` grows a routine for a chain.
 `schedule add` and `schedule create` use the same fallback on a model like it.
 
-A model with no routine to clone at all, such as a qiqirn (model id 1581, `ROM4/2/53`), gets
-one [built from scratch](#a-model-with-no-routine-to-clone-built-from-scratch); the build says
-`routine 'gsa0' built from scratch: the model has no single-clip routine to clone`.
+A model with no routine to clone at all gets one
+[built from scratch](#a-model-with-no-routine-to-clone-built-from-scratch).
 
-Not yet verified in game through this action, nor the cloned-down routine. The same edit
+### Example: a clip on both qiqirn models, with a routine built from scratch
+
+The qiqirn NPC models, model ids 1581 (`ROM4/2/53`) and 1736 (`ROM/189/39`), have no routine
+to clone. `ROM/258/81` (the bank the model viewer pairs with the Qiqirn) holds `wz00`, made
+for their 108-joint skeleton (it drives joints up to 107). Put it into both as `gsa0`, played
+once:
+
+```bash
+uv run xi dats prepare ROM/258/81 --type anim --source-clip wz00 --target ROM4/2/53 --clip gsa0 --loops 1 --project qiqirn
+uv run xi dats prepare ROM/258/81 --type anim --source-clip wz00 --target ROM/189/39 --clip gsa0 --loops 1 --project qiqirn
+uv run xi dats build qiqirn --hd --dry-run
+uv run xi dats build qiqirn --hd
+```
+
+The two `prepare` commands write `projects/qiqirn.json`, the same file as
+[examples/qiqirn.json](examples/qiqirn.json). To start from that file instead, copy it to
+`projects/qiqirn.json` and run the two `build` commands (a build records its `result` in the
+project file, so build a copy, not the file in `docs/`):
+
+```json
+{
+  "schema": "xi.dats.v1",
+  "name": "qiqirn",
+  "version": 1,
+  "roots": {"standard": "projects/ffxi", "hd": "projects/ffxi-hd", "resources": "projects/resources"},
+  "actions": [
+    {
+      "id": "anim.rom4_2_53.gsa0",
+      "type": "anim",
+      "target": {"dat": "ROM4/2/53.DAT", "animation": "gsa0"},
+      "source": {"dat": "ROM/258/81.DAT", "clip": "wz00"},
+      "schedule": {"loops": 1}
+    },
+    {
+      "id": "anim.rom_189_39.gsa0",
+      "type": "anim",
+      "target": {"dat": "ROM/189/39.DAT", "animation": "gsa0"},
+      "source": {"dat": "ROM/258/81.DAT", "clip": "wz00"},
+      "schedule": {"loops": 1}
+    }
+  ]
+}
+```
+
+The HD folder has its own copy of both models, so build with `--hd`; without it the build
+warns that the client loads the HD copy instead. The dry run on a retail install:
+
+```text
+Planned actions:
+  anim.rom4_2_53.gsa0 (anim) [Base install]: ROM/258/81.DAT wz00 -> ROM4/2/53.DAT clip 'gsa0' (72 frames)
+     - routine 'gsa0': plays 'gsa0', plays 1x then holds, blend 15 frames
+     - routine 'gsa0' built from scratch: the model has no single-clip routine to clone
+  anim.rom4_2_53.gsa0 (anim) [HD overlay]: ROM/258/81.DAT wz00 -> ROM4/2/53.DAT clip 'gsa0' (72 frames)
+  …
+  anim.rom_189_39.gsa0 (anim) [HD overlay]: ROM/258/81.DAT wz00 -> ROM/189/39.DAT clip 'gsa0' (72 frames)
+     - routine 'gsa0': plays 'gsa0', plays 1x then holds, blend 15 frames
+     - routine 'gsa0' built from scratch: the model has no single-clip routine to clone
+```
+
+Server side, `npc:entityAnimationPacket("gsa0")` fires it. A clip from another bank works
+the same way: `xi anim list <bank DAT>` lists its clips, and one made for another skeleton is
+refused. `--tag` names the routine apart from the clip, `--blend` sets the crossfade, and
+`xi dats undo qiqirn` takes the clip and the routine back out of every copy.
+[`tests/test_dats_anim.py`](../../tests/test_dats_anim.py) builds this file on synthetic
+qiqirn models.
+
+Not yet verified in game through this action, nor the cloned-down routine, nor a routine
+built from scratch. The same edit
 made by hand (a gesture from a cutscene bank put into the goblin model, fired with
 `entityAnimationPacket`) was reported working on a CatsEyeXI server, with the HD pack's copy
 edited too.

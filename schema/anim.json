@@ -111,6 +111,14 @@
       "description": "A clip edited from an xi anim export, on the goblin's rig",
       "target": {"dat": "ROM/3/59.DAT", "animation": "wav0"},
       "resources": {"animation": "../exports/anim/rom/3/59/59_wave/59_wave.gltf"}
+    },
+    {
+      "id": "anim.rom4_2_53.gsa0",
+      "type": "anim",
+      "description": "wz00 on the qiqirn (model id 1581) as gsa0, played once; the model has no routine to clone, so gsa0's routine is built from scratch",
+      "target": {"dat": "ROM4/2/53.DAT", "animation": "gsa0"},
+      "source": {"dat": "ROM/258/81.DAT", "clip": "wz00"},
+      "schedule": {"loops": 1}
     }
   ]
 }
