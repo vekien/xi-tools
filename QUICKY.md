@@ -184,6 +184,15 @@ xi dats build P [--dry-run] [--pivot]               # the zone's name table; npc
 xi dats new [--pivot]                               # wizard: "Zone NPCs" — rename by id, or new (name, model, status)
 ```
 
+## Zone lines (docs/zone/lines.md)
+
+```text
+xi zone lines 236 [--all] [--json]                  # a zone's exits, their arrival markers, where the server sends each
+xi dats prepare lines.json --project P [--merge]    # {"zone": 236, "exits": [...]} (schema/zone_lines.json)
+xi dats build P [--dry-run] [--pivot]               # the 0x36 boxes in both zones; zonelines rows -> P.sql (proposed, never run)
+xi dats new [--pivot]                               # wizard: "Zone lines" — move one by id, or new (box, to zone + point)
+```
+
 ## Zone events (docs/events/zone_events.md)
 
 ```text
@@ -287,6 +296,7 @@ xi zone edit                # recolour an existing zone in place (--hue, --textu
 xi zone weather             # give an existing zone another zone's weather (--from ZONE, --no-apply-db, --dry-run)
 xi zone check               # a zone model's structure + the client's limits (--all, --base ZONE, --json)
 xi zone tags                # renderer tags in a zone DAT, by mesh (--set "xi_mirror=mirror, reflect=0.9", --clear, --json)
+xi zone lines               # a zone's zone lines and their server rows (--all, --json); change them with a zone_lines action
 xi zone fx
 xi zone fx list
 

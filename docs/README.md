@@ -113,6 +113,7 @@ and per-object mesh (0x2A) import/export.
 | [zone/mog_houses.md](zone/mog_houses.md) | Mog houses: model numbers, file ids and DATs, and putting a custom zone in place of one from the zone editor (a `copy` dats action) |
 | [zone/check.md](zone/check.md) | `xi zone check`: a zone model's structure and the client's limits, before loading it (every retail zone checks clean) |
 | [zone/tags.md](zone/tags.md) | `xi zone tags`: renderer tags stored in a zone DAT by mesh name (for VanaCore), and the section they live in |
+| [zone/lines.md](zone/lines.md) | `xi zone lines` and the `zone_lines` dats action: how zoning works (the DAT's trigger box, the server's `zonelines` row), listing, moving and adding exits |
 | [zone/navmesh.md](zone/navmesh.md) | Server navmesh (`.nav`): bake from collision via Recast/Detour |
 | [zone/subareas.md](zone/subareas.md) | Client-side sub-areas (shop interiors, Ru'Aun's island platforms): how they work, every zone that has them, `zone export --sub-areas` |
 | [zone/inject-legacy.md](zone/inject-legacy.md) | The `zone_clone` dats action: a retail zone copied to a new zone id, recoloured, named (`xi zone inject` is its alias) |

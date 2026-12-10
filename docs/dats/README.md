@@ -207,7 +207,7 @@ text, and type the new text — `old=>new` changes part of it. The lines go into
 `{"zone": 245, "lines": [...]}`. See [../dialog/zone_dialog.md](../dialog/zone_dialog.md).
 
 Naming: `database` is the client's global tables; what belongs to one zone's DATs is
-`zone_*` (`zone_dialog`, `zone_npcs`, `zone_events`); `ui` is the visual interface only —
+`zone_*` (`zone_dialog`, `zone_npcs`, `zone_events`, `zone_lines`); `ui` is the visual interface only —
 textures and layout, never text.
 
 ### Zone NPCs (rename or add a zone's NPCs)
@@ -216,6 +216,15 @@ Give the zone, then an NPC id to rename or `new` to add one: its name, model id 
 (6 = shown only by an event, the default; 0 = stands in the zone, with a position). A new NPC
 takes the next free id in the custom band (0x380+). The NPCs go into `zone_npcs.<project>`,
 their `npc_list` rows into `<project>.sql`. See [../zone/zone_npcs.md](../zone/zone_npcs.md).
+
+### Zone lines (move or add a zone's exits to other zones)
+
+Give the zone; its exits are listed with where the server sends each. Then a zone line id to
+move (its box, and optionally where it goes) or `new`: a name, the trigger box (centre, size,
+rotation), and the zone and point it takes the player to (zone 0: the Mog House). A new exit
+takes the next free retail-style id (`z` + the zone in base 36 + one character). The exits go
+into `zone_lines.<project>`, their `zonelines` rows into `<project>.sql`. See
+[../zone/lines.md](../zone/lines.md).
 
 ### Zone events (cutscenes and dialogue on a zone's NPCs)
 
@@ -313,7 +322,8 @@ uv run xi dats build goblin --pivot --hd    # the pivot folder's goblin and the 
 ### Applying, `--reset` and `--list`
 
 The types that edit tables in place (`database`, `zone_dialog`, `zone_npcs`, `zone_events`,
-and `anim`, which edits a model DAT) record what each build changed. A build assumes the tables are ready and applies to them as
+`zone_lines`, which edits zone DATs, and `anim`, which edits a model DAT) record what each build changed.
+`--reset` never resets a `zone_lines` action's zone DATs: they hold the zone editor's work too. A build assumes the tables are ready and applies to them as
 they are; resetting is asked for with `--reset`.
 
 | Build | What it does |
@@ -708,6 +718,12 @@ Record edits:
   the custom band 0x380+, `auto` allocates past the name and event tables), with the new or
   changed `npc_list` rows as proposed SQL in `<project>.sql`. Renames set `polutils_name`,
   never `name` (it binds the NPC's Lua). Recorded per target; `undo` is exact.
+- `zone_lines` ([`schema/zone_lines.json`](../../schema/zone_lines.json),
+  [../zone/lines.md](../zone/lines.md)): a zone's exits moved or added. Each is a trigger box
+  in the zone DAT's `0x36` section with an arrival marker in the destination zone's. Its
+  `zonelines` row is proposed SQL in `<project>.sql`. `auto` takes a retail-style id that is
+  free in the DAT and the server's table. Records each entry's bytes per target, so `undo` is
+  exact; `--reset` leaves the zone DATs alone.
 - `zone_events` ([`schema/zone_events.json`](../../schema/zone_events.json),
   [../events/zone_events.md](../events/zone_events.md)): cutscenes (`xi.cutscene.v1`) and
   dialogues compiled into a zone's event table, with their lines in its English and Japanese

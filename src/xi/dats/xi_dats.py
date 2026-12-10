@@ -563,6 +563,9 @@ def _detect_source_type(source: Path, explicit_type: str | None) -> tuple[str, d
     # A zone's NPC list (schema/zone_npcs.json): {"zone", "npcs"}.
     if isinstance(data.get("npcs"), list) and "zone" in data and not data.get("type"):
         return "zone_npcs", data
+    # A zone's zone lines (schema/zone_lines.json): {"zone", "exits"}.
+    if isinstance(data.get("exits"), list) and "zone" in data and not data.get("type"):
+        return "zone_lines", data
     # A zone's events (schema/zone_events.json): {"zone", "events"}, or one cutscene
     # (xi.cutscene.v1 — the zone editor's, or `xi event decompile`'s).
     from xi.event.xi_zone_events import SCHEMAS as CUTSCENE_SCHEMAS
@@ -1806,6 +1809,81 @@ def _wizard_zone_npcs(slug: str, prev: dict | None, pivot: bool) -> dict:
     return action
 
 
+def _wizard_zone_lines(slug: str, prev: dict | None, pivot: bool) -> dict:
+    """`dats new` for a zone's zone lines: the zone, then move one of its exits by id or add
+    one (`new`): its box, and the zone and point it takes the player to."""
+    import xi.xi_config as cfg
+    from xi.dats import xi_stage
+    from xi.zone import xi_lines as ZL
+    root = _target_root("pivot" if pivot else "dir")
+    action = dict(prev) if prev else {"id": f"zone_lines.{slug}", "type": "zone_lines", "exits": []}
+    zone = _ask("Which zone? (the zone id — xi zone search <name>)", type=int, default=action.get("zone"))
+    if zone != action.get("zone"):
+        action["exits"] = []
+    action["zone"] = zone
+    exits = list(action.get("exits") or [])
+    rel = ZL.zone_rel(root, zone)
+    data = xi_stage.read(root, rel) if rel else None
+    if data is None:
+        raise click.ClickException(f"zone {zone} has no zone DAT in this install")
+    have = {r["id"]: r for r in ZL.describe(data, zone) if r["role"] == "exit"}
+    click.echo(f"\n  zone {zone}: {rel}, {len(have)} zone line{'s' if len(have) != 1 else ''}")
+    for r in have.values():
+        srv = r["server"]
+        goes = (f"-> zone {srv['zone']} at {' '.join(f'{v:g}' for v in srv['pos'])}" if srv else
+                "-> no server row" + ("" if cfg.XI_SERVER_DIR else " (XI_SERVER_DIR unset)"))
+        click.echo(f"    {r['id']}  at {' '.join(f'{v:g}' for v in r['pos'])}  rot {r['rot']}  {goes}")
+
+    def vec(prompt: str, default) -> list[float]:
+        raw = click.prompt(prompt, default=" ".join(f"{v:g}" for v in default) if default else None)
+        return [float(v) for v in raw.replace(",", " ").split()[:3]]
+
+    while True:
+        raw = click.prompt("\n  zone line id to move (like z6k0), or 'new'", default="new").strip()
+        if raw.lower() == "new":
+            ex = {"id": "auto", "name": click.prompt("  a name for it (keeps its id on a rebuild)")}
+            ex["pos"] = vec("  trigger box centre x y z (where the player walks in)", None)
+            ex["size"] = vec("  box size width height depth", ZL.DEFAULT_SIZE)
+            ex["rot"] = click.prompt("  box rotation (0-255)", type=int, default=0)
+            to_zone = click.prompt("  to zone (0: the Mog House in this zone)", type=int)
+            to = {"zone": to_zone}
+            if to_zone:
+                to["pos"] = vec("  arrive at x y z", None)
+            to["rot"] = click.prompt("  facing on arrival (0-255)", type=int, default=0)
+            ex["to"] = to
+        else:
+            if raw not in have:
+                click.echo(click.style(f"  zone {zone} has no zone line {raw}", fg="yellow"))
+                continue
+            old = have[raw]
+            ex = {"id": raw, "pos": vec("  trigger box centre x y z", old["pos"]),
+                  "size": vec("  box size width height depth", old["size"]),
+                  "rot": click.prompt("  box rotation (0-255)", type=int, default=old["rot"])}
+            if click.confirm("  change where it goes too?", default=False):
+                srv = old["server"] or {}
+                to = {"zone": click.prompt("  to zone", type=int, default=srv.get("zone"))}
+                if to["zone"]:
+                    to["pos"] = vec("  arrive at x y z", srv.get("pos"))
+                to["rot"] = click.prompt("  facing on arrival (0-255)", type=int, default=srv.get("rot", 0))
+                ex["to"] = to
+        errs = ZL.validate_action({"id": action["id"], "type": "zone_lines", "zone": zone, "exits": [ex]})
+        if errs:
+            for e in errs:
+                click.echo(click.style(f"  ⚠ {e}", fg="yellow"))
+        else:
+            key = ("name", ex.get("name")) if ex["id"] == "auto" else ("id", ex["id"])
+            at = next((i for i, e in enumerate(exits)
+                       if (("name", e.get("name")) if e.get("id") == "auto" else ("id", e.get("id"))) == key), None)
+            if at is None:
+                exits.append(ex)
+            else:
+                exits[at] = ex
+        if not click.confirm("\n>> Another zone line?", default=False):
+            break
+    action["exits"] = exits
+    return action
+
+
 def _wizard_zone_events(slug: str, prev: dict | None, pivot: bool) -> dict:
     """`dats new` for a zone's events: the zone, then a cutscene file (xi.cutscene.v1, from
     the zone editor or `xi event decompile`) or a plain dialogue on an NPC."""
@@ -2097,6 +2175,20 @@ def _build_zone_npcs(action: dict, manifest_path: Path, manifest: dict, force: b
         raise click.ClickException(f"{action.get('id')}: {e}")
 
 
+def _build_zone_lines(action: dict, manifest_path: Path, manifest: dict, force: bool = False,
+                      dry_run: bool = False) -> dict:
+    from xi.database import xi_build as DB
+    from xi.zone import xi_lines as ZL
+    root = _active_build_root()
+    sql_path = DB.sql_path(action, _action_file(action, manifest_path, manifest), manifest_path)
+    try:
+        return ZL.build(action, root=root, target=_root_target_name(root) or "dir", manifest=manifest,
+                        sql_path=sql_path, project=manifest.get("name") or manifest_path.stem,
+                        dry_run=dry_run)
+    except ZL.ZoneLinesError as e:
+        raise click.ClickException(f"{action.get('id')}: {e}")
+
+
 def _build_anim(action: dict, manifest_path: Path, manifest: dict, force: bool = False,
                 dry_run: bool = False, hd: bool = False) -> dict:
     """Put an anim action's clip and routine into the active target's own copy of its model
@@ -2219,11 +2311,14 @@ def _build_zone_events(action: dict, manifest_path: Path, manifest: dict, force:
 
 def _zone_list_action_from_source(kind: str, key: str, source: Path, data, action_id: str | None,
                                   manifest_path: Path, manifest: dict, merge: bool, zone: int | None) -> dict:
-    """A zone_dialog / zone_npcs action from a source: a whole action, ``{"zone", key}``, or a
-    bare list with --zone. With ``merge`` its entries go into the project's action of the same
-    id, replacing an entry of the same id (an "auto" NPC: of the same name)."""
+    """A zone_dialog / zone_npcs / zone_lines action from a source: a whole action,
+    ``{"zone", key}``, or a bare list with --zone. With ``merge`` its entries go into the
+    project's action of the same id, replacing an entry of the same id (an "auto" NPC or exit:
+    of the same name)."""
     if kind == "zone_dialog":
         from xi.dialog.xi_zone_dialog import validate_action
+    elif kind == "zone_lines":
+        from xi.zone.xi_lines import validate_action
     else:
         from xi.entity.xi_zone_npcs import validate_action
     body = {key: data} if isinstance(data, list) else \
@@ -2470,7 +2565,7 @@ def json_cmd(manifest: Path, output: Path | None):
               help="Database edits / zone dialog lines: add them to the project's action of the same id, "
                    "replacing an edit of the same table and id (or a line of the same id); the rest stay.")
 @click.option("--zone", "zone_id", type=int, default=None,
-              help="Zone dialog lines / zone NPCs / a cutscene: the zone a bare list (or a cutscene with no "
+              help="Zone dialog lines / zone NPCs / zone lines / a cutscene: the zone a bare list (or a cutscene with no "
                    "zone field) belongs to. A zone recipe: the new zone's id (default auto, 400 up).")
 @click.option("--camera", default=None,
               help="A cutscene with a camera: where its camera scene DAT goes (like ROM10/490/55.DAT).")
@@ -2586,8 +2681,9 @@ def prepare_cmd(source: Path, manifest: Path | None, project: str | None, action
         action = _database_action_from_source(source, data, action_id, manifest_data, merge)
         action_id = action["id"]
         replace = replace or merge
-    elif kind in ("zone_dialog", "zone_npcs"):
-        action = _zone_list_action_from_source(kind, "lines" if kind == "zone_dialog" else "npcs", source, data,
+    elif kind in ("zone_dialog", "zone_npcs", "zone_lines"):
+        key = {"zone_dialog": "lines", "zone_npcs": "npcs", "zone_lines": "exits"}[kind]
+        action = _zone_list_action_from_source(kind, key, source, data,
                                                action_id, manifest, manifest_data, merge, zone_id)
         action_id = action["id"]
         replace = replace or merge
@@ -2792,12 +2888,13 @@ def _result_rows(manifest_data: dict) -> list[tuple[str, ...]]:
                 rows += [(aid, typ, "-", f"zone {action.get('zone')} {event_key(ev)}", "-")
                          for ev in action.get("events") or []]
             continue
-        if typ in ("database", "zone_dialog", "zone_npcs"):
+        if typ in ("database", "zone_dialog", "zone_npcs", "zone_lines"):
             recorded = [(t, e) for t, recs in (res.get("roots") or {}).items() for e in recs]
             for t, e in recorded:
                 tag = " new" if e.get("created") else ""
                 what = (f"zone {e.get('zone')} line {e.get('id')}" if typ == "zone_dialog" else
                         f"zone {e.get('zone')} NPC {e.get('local', 0):#x}" if typ == "zone_npcs" else
+                        f"zone {e.get('zone')} {e.get('role', 'exit')} {e.get('id')}" if typ == "zone_lines" else
                         f"{e.get('table')} {e.get('id')}")
                 lang = f" {e['lang']}" if e.get("lang") else ""
                 rows.append((aid, f"{typ} ({t})", e.get("dat") or "-", f"{what}{lang}{tag}", "-"))
@@ -2806,6 +2903,9 @@ def _result_rows(manifest_data: dict) -> list[tuple[str, ...]]:
                         if typ == "zone_dialog" else
                         [f"zone {action.get('zone')} NPC {n.get('id')}" for n in action.get("npcs") or []]
                         if typ == "zone_npcs" else
+                        [f"zone {action.get('zone')} exit {x.get('name') if x.get('id') == 'auto' else x.get('id')}"
+                         for x in action.get("exits") or []]
+                        if typ == "zone_lines" else
                         [f"{e.get('table')} {e.get('id')}" for e in action.get("edits") or []])
                 rows += [(aid, typ, "-", w, "-") for w in todo]
             continue
@@ -2897,6 +2997,13 @@ def _action_summary(action: dict) -> str:
         names = [f"{'+' if n.get('new') else ''}{n.get('name') or n.get('id')}" for n in npcs[:5]]
         line += (f" - zone {action.get('zone')}: {len(npcs)} NPC{'s' if len(npcs) != 1 else ''} "
                  f"({', '.join(names)}{' …' if len(npcs) > 5 else ''})")
+        return line
+    if action.get("type") == "zone_lines":
+        exits = action.get("exits") or []
+        names = [f"{'+' + str(x.get('name')) if x.get('id') == 'auto' else x.get('id')}"
+                 f"{' -> ' + str(x['to'].get('zone')) if isinstance(x.get('to'), dict) else ''}" for x in exits[:4]]
+        line += (f" - zone {action.get('zone')}: {len(exits)} exit{'s' if len(exits) != 1 else ''} "
+                 f"({', '.join(names)}{' …' if len(exits) > 4 else ''})")
         return line
     if action.get("type") == "zone_dialog":
         lines = action.get("lines") or []
@@ -3068,11 +3175,13 @@ def build_cmd(manifest: Path | None, project: str | None, only: tuple[str, ...],
     Their outcome never fails the build: each prints a db: / menu: / lua: line.
 
     \b
-    The table edits (database, zone_dialog, zone_npcs, zone_events):
+    The table edits (database, zone_dialog, zone_npcs, zone_events, zone_lines):
       (default)  applied to the tables as they are: what an edit names is written,
                  replacing whatever is there; a zone_events action replaces its own events
       --reset    the tables the actions being built edit reset first, to the install's
-                 .base (else its file); with --pivot copied over the pivot folder's
+                 .base (else its file); with --pivot copied over the pivot folder's.
+                 Not the zone DATs a zone_lines action edits: they hold the zone
+                 editor's work too
       --list     MANIFEST is a build list: its projects built in order (--reset:
                  every table they edit reset once, first). A list file needs no --list.
     """
@@ -3224,6 +3333,8 @@ def build_cmd(manifest: Path | None, project: str | None, only: tuple[str, ...],
             return _build_zone_dialog(action, manifest, manifest_data, force=force, dry_run=dry_run)
         if kind == "zone_npcs":
             return _build_zone_npcs(action, manifest, manifest_data, force=force, dry_run=dry_run)
+        if kind == "zone_lines":
+            return _build_zone_lines(action, manifest, manifest_data, force=force, dry_run=dry_run)
         if kind == "zone_events":
             return _build_zone_events(action, manifest, manifest_data, force=force, dry_run=dry_run,
                                       apply=mode == "apply")
@@ -3291,8 +3402,10 @@ def build_cmd(manifest: Path | None, project: str | None, only: tuple[str, ...],
                 elif kind in RESTORABLE_TYPES:
                     # Applied on top, the tables still hold what the last build changed: its
                     # records stay, ahead of this build's (undo and --reset take both back).
+                    # --reset never resets a zone_lines action's zone DATs, so its stay too.
                     res = _database_result(result, action.get("result"),
-                                           keep=mode == "apply" and kind != "zone_events")
+                                           keep=(mode == "apply" or kind == "zone_lines")
+                                           and kind != "zone_events")
                 else:
                     res = _plan_result(action)
                 res["targets"] = [n for n in ("pivot", "dir", "hd") if n in built]
@@ -3356,7 +3469,7 @@ def build_cmd(manifest: Path | None, project: str | None, only: tuple[str, ...],
         click.echo(db_line)
 
 
-RESTORABLE_TYPES = ("database", "zone_dialog", "zone_npcs", "zone_events", "anim")
+RESTORABLE_TYPES = ("database", "zone_dialog", "zone_npcs", "zone_events", "zone_lines", "anim")
 
 
 def _build_list(path: Path, *, reset: bool, pivot: bool, dry_run: bool, dry_note: bool, **build_kw) -> None:
@@ -3459,8 +3572,9 @@ def _manifest_problems(manifest: dict) -> list[str]:
     from xi.event.xi_zone_events import validate_action as zone_events
     from xi.entity.anim.xi_build import validate_action as anim
     from xi.zone.xi_clone import validate_action as zone_clone
+    from xi.zone.xi_lines import validate_action as zone_lines
     checks = {"database": database, "zone_dialog": zone_dialog, "zone_npcs": zone_npcs, "zone_events": zone_events,
-              "anim": anim, "zone_clone": zone_clone}
+              "anim": anim, "zone_clone": zone_clone, "zone_lines": zone_lines}
     out = []
     for action in manifest.get("actions", []):
         check = checks.get(action.get("type")) if isinstance(action, dict) and action.get("enabled", True) else None
@@ -3498,7 +3612,7 @@ def _edited_tables(manifest: dict, target: str) -> list[str]:
         elif typ == "zone_clone" and action.get("enabled", True):
             from xi.zone.xi_clone import NAME_TABLES
             rels.update(NAME_TABLES.values())       # the zone-name tables (its DATs a build replaces)
-        if typ in RESTORABLE_TYPES:
+        if typ in RESTORABLE_TYPES and typ != "zone_lines":     # zone DATs hold the zone editor's work
             for e in (res.get("roots") or {}).get(target) or []:
                 if e.get("dat"):
                     rels.add(_rom_rel(e["dat"]))
@@ -3517,6 +3631,8 @@ def _restorable_module(kind: str):
         from xi.dialog import xi_zone_dialog as mod
     elif kind == "zone_npcs":
         from xi.entity import xi_zone_npcs as mod
+    elif kind == "zone_lines":
+        from xi.zone import xi_lines as mod
     elif kind == "anim":
         from xi.entity.anim import xi_build as mod
     else:
@@ -4249,6 +4365,20 @@ def _print_placements(results: list[dict], title: str) -> None:
             for e in recs:
                 what = "new" if e.get("created") else f"renamed from {e['from']!r}"
                 click.echo(f"     - NPC {e['local']:#x} ({e['sid']:#010x}) {e['to']!r}: {what}")
+            for w in r.get("warnings") or []:
+                click.echo(click.style(f"     ⚠ {w}", fg="yellow"))
+            if r.get("server"):
+                click.echo(f"     server (proposed, not run): {r['server']}")
+            if r.get("sql"):
+                for line in r["sql"].splitlines():
+                    click.echo(f"       {line}")
+        elif kind == "zone_lines":
+            recs = r.get("records") or []
+            where = ", ".join(r.get("files") or []) or "no DAT changes"
+            click.echo(f"{head}: zone {r.get('zone')}, {len(recs)} entr{'ies' if len(recs) != 1 else 'y'} -> {where}")
+            for e in recs:
+                what = "new" if e.get("created") else "moved"
+                click.echo(f"     - {e.get('role', 'exit')} {e['id']} in zone {e['zone']} ({e['dat']}): {what}")
             for w in r.get("warnings") or []:
                 click.echo(click.style(f"     ⚠ {w}", fg="yellow"))
             if r.get("server"):
@@ -5712,6 +5842,7 @@ def new_cmd(project: str | None, pivot: bool = False):
         "Database records (edit or add items, key items, titles, …)": "database",
         "Zone dialog (edit or add the lines a zone's NPCs say)": "zone_dialog",
         "Zone NPCs (rename or add a zone's NPCs)": "zone_npcs",
+        "Zone lines (move or add a zone's exits to other zones)": "zone_lines",
         "Zone events (cutscenes and dialogue on a zone's NPCs)": "zone_events",
         "Copy a file as it is (a redrawn UI sheet, a music track …)": "copy",
         "Animation (a clip for a model, and the routine that fires it)": "anim",
@@ -5725,6 +5856,7 @@ def new_cmd(project: str | None, pivot: bool = False):
                "Database records (edit or add items, key items, titles, …)",
                "Zone dialog (edit or add the lines a zone's NPCs say)",
                "Zone NPCs (rename or add a zone's NPCs)",
+               "Zone lines (move or add a zone's exits to other zones)",
                "Zone events (cutscenes and dialogue on a zone's NPCs)",
                "Copy a file as it is (a redrawn UI sheet, a music track …)",
                "Animation (a clip for a model, and the routine that fires it)",
@@ -5774,6 +5906,8 @@ def new_cmd(project: str | None, pivot: bool = False):
             new_actions = [_wizard_zone_dialog(slug, prev, pivot)]
         elif ctype == "zone_npcs":
             new_actions = [_wizard_zone_npcs(slug, prev, pivot)]
+        elif ctype == "zone_lines":
+            new_actions = [_wizard_zone_lines(slug, prev, pivot)]
         elif ctype == "zone_events":
             new_actions = [_wizard_zone_events(slug, prev, pivot)]
         elif ctype == "copy":

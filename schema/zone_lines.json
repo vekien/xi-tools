@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xi.tools/schema/zone_lines.json",
+  "title": "xi dats zone_lines action",
+  "description": "A zone's zone lines, moved or added. The zone DAT holds only each exit's trigger box (a 'z' entry of its 0x36 ZoneInteraction section) and the arrival marker in the zone it leads to; where the player goes is the server's zonelines row, keyed by the trigger's 4-character id read as a u32, written as proposed SQL beside the project (never run). New exits take ids 'z' + the zone in two base-36 digits + one free character, as retail's do; \"auto\" picks one and a rebuild keeps it. Each entry written is recorded per build target: a rebuild converges and undo is exact. See docs/zone/lines.md.",
+  "allOf": [{"$ref": "common.json#/$defs/baseAction"}],
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "type", "zone", "exits"],
+  "properties": {
+    "id": {"$ref": "common.json#/$defs/actionId"},
+    "type": {"type": "string", "const": "zone_lines"},
+    "enabled": {"type": "boolean", "default": true},
+    "description": {"type": "string"},
+    "depends_on": {"type": "array", "items": {"$ref": "common.json#/$defs/actionId"}, "uniqueItems": true},
+    "zone": {"type": "integer", "minimum": 1, "maximum": 4095, "description": "The zone the exits are in (xi zone json)."},
+    "exits": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/exit"}},
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The proposed SQL for the exits' zonelines rows. It is written, never run; the map server reads zonelines when it starts.",
+      "properties": {
+        "emit": {"type": "boolean", "default": true},
+        "sql": {"type": "string", "pattern": "\\.sql$", "description": "Relative to the file holding this action. Default: <project>.sql beside the project file."}
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Recorded by dats build: per build target, every 0x36 entry written (its bytes before and after).",
+      "properties": {
+        "targets": {"type": "array", "items": {"type": "string"}},
+        "sql": {"type": ["string", "null"]},
+        "roots": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "zone": {"type": "integer", "description": "The zone whose DAT holds the entry."},
+                "dat": {"$ref": "common.json#/$defs/romPath"},
+                "id": {"type": "string", "description": "The entry's 4-character id."},
+                "role": {"type": "string", "enum": ["exit", "marker"]},
+                "from": {"type": ["string", "null"], "description": "The 64-byte entry before, as hex; null when the build added it."},
+                "to": {"type": "string", "description": "The 64-byte entry the build wrote, as hex."},
+                "created": {"type": "boolean"},
+                "name_key": {"type": "string", "description": "An auto exit (its name) or a marker (<name or id>>marker): what its id is kept under."}
+              }
+            }
+          }
+        }
+      }
+    },
+    "outputs": {"$ref": "common.json#/$defs/outputTree"}
+  },
+  "$defs": {
+    "vec3": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+    "exit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "description": "A zone line the zone has (z6k0: moved), a new id ('z' and three more characters), or \"auto\" for a new exit: 'z' + the zone's two base-36 digits + the first free character.",
+          "anyOf": [
+            {"type": "string", "const": "auto"},
+            {"type": "string", "pattern": "^z[\\x21-\\x7e]{3}$"}
+          ]
+        },
+        "name": {"type": "string", "minLength": 1, "description": "An auto exit's name: the id a build took is kept under it."},
+        "pos": {"$ref": "#/$defs/vec3", "description": "The trigger box's centre, in the game's coordinates (as !pos and the server show them, Y down). Required for a new exit."},
+        "size": {"$ref": "#/$defs/vec3", "description": "The box's full width, height and depth in yalms, before rot turns it. Default for a new exit: 10, 10, 2."},
+        "rot": {"type": "integer", "minimum": 0, "maximum": 255, "description": "The box's turn about Y, in the server's 0-255 units (64 = a quarter turn). Default 0."},
+        "to": {"$ref": "#/$defs/to"},
+        "marker": {"type": "boolean", "default": true, "description": "Put the arrival marker (a thin 0x36 box retail has at every arrival point) in the destination zone's DAT at to.pos, or move an existing exit's marker there. The server places the player either way."},
+        "note": {"type": "string"}
+      }
+    },
+    "to": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zone"],
+      "description": "Where the exit takes the player: its zonelines row. Required for a new exit; on an existing one it rewrites the row.",
+      "properties": {
+        "zone": {"type": "integer", "minimum": 0, "maximum": 4095, "description": "The destination zone id; 0 is the player's Mog House in this zone."},
+        "pos": {"$ref": "#/$defs/vec3", "description": "Where the player arrives (zonelines tox, toy, toz). Required unless zone is 0."},
+        "rot": {"type": "integer", "minimum": 0, "maximum": 255, "description": "The way the player faces on arrival (zonelines rotation). Default 0."}
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "zone_lines.port_bastok",
+      "type": "zone_lines",
+      "zone": 236,
+      "exits": [
+        {"id": "auto", "name": "airship_dock", "pos": [20.0, 7.5, -40.0], "size": [6, 6, 2], "rot": 64,
+         "to": {"zone": 400, "pos": [0.0, 0.0, 0.0], "rot": 0}, "note": "to the Mog House airship"},
+        {"id": "z6k0", "pos": [150.3, 5.93, 2.0]}
+      ]
+    }
+  ]
+}

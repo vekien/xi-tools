@@ -19,6 +19,7 @@ a zone DAT (`ROM/<dir>/<dat>.DAT`). Mirrors the `xi zone` command group.
 | `zone weather` | [weather.md](weather.md) | Give an existing zone another zone's weather: sky, lighting and fog in the DAT, the rotation in the server DB. Turns an indoor zone's environments into outdoor ones |
 | (zone editor) | [mog_houses.md](mog_houses.md) | A custom zone in place of a mog house: the model numbers and DATs, Duplicate on a mog house, Replace a Mog House (a `copy` action) |
 | `zone tags` | [tags.md](tags.md) | Show or set renderer tags stored in the DAT by mesh name (`mirror, reflect=0.9`), for VanaCore; the game ignores them |
+| `zone lines` | [lines.md](lines.md) | List a zone's zone lines and where the server sends each; a `zone_lines` dats action moves or adds them (the box in the DAT, the `zonelines` row as SQL) |
 | `zone reset` | [reset.md](reset.md) | Restore a zone DAT to pristine (undo all edits) |
 | `zone new` | [templates.md](templates.md) | Create a custom zone (**requires** `--template <id>`; see [templates.md](templates.md)); optional `--sky <DAT>` to splice atmosphere |
 | `zone delete` | — | Remove a custom zone (ID ≥ 400) — deletes DAT, zeros FTABLE10, prints server SQL |

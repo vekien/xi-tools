@@ -65,6 +65,7 @@ from xi.zone     import xi_package      as zone_package
 from xi.zone     import xi_import_collision as zone_import_collision
 from xi.zone     import xi_check as zone_check
 from xi.zone     import xi_tags as zone_tags
+from xi.zone     import xi_lines as zone_lines
 from xi.zone     import xi_edit as zone_edit
 from xi.zone     import xi_weather as zone_weather
 from xi.fx       import xi_list       as fx_list
@@ -446,6 +447,7 @@ zone.add_command(zone_check.cmd,              'check')
 zone.add_command(zone_edit.cmd,               'edit')
 zone.add_command(zone_weather.cmd,            'weather')
 zone.add_command(zone_tags.cmd,               'tags')
+zone.add_command(zone_lines.cmd,              'lines')
 zone_export.tree_cmd.hidden = True
 zone_list.cmd.hidden = True
 zone_inject.cmd.hidden = True

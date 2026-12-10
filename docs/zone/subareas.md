@@ -88,7 +88,7 @@ The **first character of `sourceId`** classifies the volume:
 | `sourceId[0]` | Kind | Meaning |
 |---|---|---|
 | `'m'` | **sub-area** | building interior (in Ru'Aun an island platform); `param` = the **sub-area id** |
-| `'z'` | zone line / entrance | `destId` set ⇒ transition (server-coordinated); `destId` 0 ⇒ entrance marker |
+| `'z'` | zone line / entrance | `destId` set ⇒ transition (server-coordinated); `destId` 0 ⇒ entrance marker — see [lines.md](lines.md) |
 | `'_'` | door | animated door — `wt_b/door/<id>/open|clos` `0x07` routines; see [doors.md](doors.md) |
 | `'@'` | **lift / elevator** | auto-running platform; the tail s16s are its two floor heights — see [elevators.md](elevators.md) |
 | `'s'` | sound region | |

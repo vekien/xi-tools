@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xi.tools/schema/zone_lines_list.json",
+  "title": "xi zone lines",
+  "description": "What `xi zone lines --json` prints: a zone DAT's zone lines (with --all, every entry of its 0x36 ZoneInteraction sections), each with the server's zonelines row for its id when XI_SERVER_DIR has one. See docs/zone/lines.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "zone", "dat", "lines"],
+  "properties": {
+    "schema": {"type": "string", "const": "xi.zone-lines.v1"},
+    "zone": {"type": ["integer", "null"], "description": "The zone id, null when the DAT isn't a listed zone."},
+    "dat": {"type": "string", "description": "The DAT read."},
+    "lines": {"type": "array", "items": {"$ref": "#/$defs/rect"}}
+  },
+  "$defs": {
+    "vec3": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+    "rect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["section", "id", "kind", "dest", "pos", "ry", "rot", "size", "zone_no", "arrow", "role", "key", "server"],
+      "properties": {
+        "section": {"type": "string", "description": "The 0x36 section's name."},
+        "id": {"type": "string", "description": "The entry's 4-character id."},
+        "kind": {"type": "string", "description": "Its first character: z zone line, m sub-area, _ door, @ lift, s sound, f fishing."},
+        "dest": {"type": ["string", "null"], "description": "A trigger's arrival marker id (in the destination zone); null on a marker."},
+        "pos": {"$ref": "#/$defs/vec3"},
+        "ry": {"type": "number", "description": "The turn about Y in radians."},
+        "rot": {"type": "integer", "minimum": 0, "maximum": 255, "description": "ry in the server's 0-255 units."},
+        "size": {"$ref": "#/$defs/vec3"},
+        "zone_no": {"type": "integer", "description": "0x2C: the zone the entry belongs to (254 on Mog House doors)."},
+        "arrow": {"type": "integer", "description": "0x30: 1 on an arrival marker."},
+        "role": {"type": "string", "description": "exit (a trigger), marker, or the kind letter of another entry."},
+        "key": {"type": ["integer", "null"], "description": "The id as the u32 the client sends and the server keys zonelines by."},
+        "server": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["zone", "pos", "rot"],
+              "properties": {
+                "zone": {"type": "integer", "description": "tozone; 0 is the Mog House."},
+                "pos": {"$ref": "#/$defs/vec3"},
+                "rot": {"type": "integer"}
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schema": "xi.zone-lines.v1",
+      "zone": 236,
+      "dat": "ROM/1/36.DAT",
+      "lines": [
+        {"section": "t_ba", "id": "z6k0", "kind": "z", "dest": "z2y1", "pos": [150.3, 5.93, 6.33], "ry": 0.7854,
+         "rot": 32, "size": [24.0, 6.0, 8.0], "zone_no": 236, "arrow": 0, "role": "exit", "key": 812332666,
+         "server": {"zone": 106, "pos": [660.0, -2.478, 306.236], "rot": 190}},
+        {"section": "t_ba", "id": "z6k1", "kind": "z", "dest": null, "pos": [142.0, 4.97, -2.01], "ry": 2.3562,
+         "rot": 96, "size": [1.0, 5.0, 5.0], "zone_no": 236, "arrow": 1, "role": "marker", "key": 829109882,
+         "server": null}
+      ]
+    }
+  ]
+}

@@ -146,10 +146,10 @@ Rules that follow:
   - Layer on the current file (re-running stacks): `zone import --add-collision` alone,
     `event dialogue edit`, `fx set/copy/delete`, `object import/clone`.
   - `xi dats build`'s table edits (`database`, `zone_dialog`, `zone_npcs`, `zone_events`,
-    and `anim`'s model edits) apply on top, replacing what they name (an edit already there
+    `zone_lines`' zone DAT boxes, and `anim`'s model edits) apply on top, replacing what they name (an edit already there
     is a no-op); `--reset` resets the tables the build edits to the install's untouched copy
     first (its `.base`; with `--pivot` copied over the pivot folder's, which keeps no
-    `.base`); `--list` builds the
+    `.base`), never a `zone_lines` action's zone DATs; `--list` builds the
     projects of `projects/build_list.json` in order, and a list file needs no `--list`
     (`--list --reset`: every table they edit reset once, first). `xi database grow` grows the
     install's table and its `.base` once (set-up; the actions only edit rows).
@@ -294,6 +294,7 @@ xi gear pose --race HumeMale --slots face=1,head=22,body=3  # with occluded skin
 xi zone export ROM/1/41 [--fbx] [--no-sky --no-vfx] [--objects] [--collision] [--base]
 xi zone check ROM10/1/8.DAT [--base 154] / xi zone check --all --no-notes   # structure + client limits
 xi zone tags ROM/1/41 [--set "xi_mirror=mirror, reflect=0.9"] [--clear]     # renderer tags (VanaCore) stored past the root's end
+xi zone lines 236 [--all] [--json]       # zone lines: 0x36 'z' boxes + the server's zonelines rows (move/add: a zone_lines dats action)
 xi zone import ROM/1/41 [edited.glb] [--prune] [--add-collision blocker.obj [--scale 0.1]]
 xi zone import-json zone-changes.json [--dry-run] [--pivot]   # editor change-set
 xi zone edit 244 --hue 180 [--texture "suny*:lightness=-70"] [--fog-end 120] [--dry-run]   # recolour in place
