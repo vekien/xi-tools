@@ -416,6 +416,8 @@ def handle_command(method: str, params: dict):
         return _custom_npc_delete(params)  # remove a custom NPC from registry/SQL/DB
     if method == "zone.templates":
         return _zone_templates(params)
+    if method == "zone.mogHouses":
+        return _zone_mog_houses(params)     # mog house list + what is installed over each — read-only
     with _LOCK:
         if method == "zone.new":
             return _zone_new(params)
@@ -423,6 +425,10 @@ def handle_command(method: str, params: dict):
             return _zone_make_template(params)
         if method == "zone.duplicate":
             return _zone_duplicate(params)
+        if method == "zone.installMogHouse":
+            return _zone_install_mog_house(params)   # this zone's model in place of a mog house's
+        if method == "zone.restoreMogHouse":
+            return _zone_restore_mog_house(params)   # the original mog house model back
         if method == "zone.getSettings":
             return _zone_get_settings(params)
         if method == "zone.setZonetype":
@@ -4181,6 +4187,17 @@ def _export(params: dict) -> dict:
     except OSError:
         pass
 
+    # A zone installed over a mog house: the publish goes there too, so the mog house is
+    # never a publish behind. Standard leg only (the copy action reads this leg's mirror).
+    if not use_hd and results.get("edited"):
+        try:
+            from xi.zone import xi_bridge_dats as BD
+            refreshed = BD.refresh_mog_houses(zone_rel)
+            if refreshed:
+                results["mogHouses"] = refreshed
+        except Exception as exc:   # a mog house must not fail the zone's own publish
+            results["mogHouses"] = [{"ok": False, "error": str(exc)}]
+
     # Version history: snapshot this published change-set into versions/ and bump the
     # per-zone counter in settings.json. Non-fatal — a publish must not fail over history.
     # HD publishes (skipVersion) reuse the standard change-set, so the standard leg owns
@@ -5452,7 +5469,14 @@ def _zone_duplicate(params: dict) -> dict:
     zone_weather from the source zone in the dev DB.  Copies the workspace
     (zone-changes.json + GLB assets) so the editor reopens with the same edits.
 
-    Accepts ``{ zone: "game/ROM10/2/0.DAT", sourceZoneId: 400, name: "..." }``
+    A mog house or another room has no zone id of its own (the client loads it by a model
+    number), so it has no companions and no server rows to copy. For one of those, leave
+    ``sourceZoneId`` out and give ``settingsZoneId``: the zone whose event/dialog/npc
+    files and ``zone_settings`` + ``zone_weather`` rows the new zone starts from. The
+    model is still the room's.
+
+    Accepts ``{ zone: "game/ROM10/2/0.DAT", sourceZoneId: 400, name: "..." }`` or
+    ``{ zone: "game/ROM/1/20.DAT", settingsZoneId: 245, name: "..." }``.
     Returns ``{ zoneId, fileId, datUrl, datPath, name, sourceZoneId, db }``."""
     import shutil as _shutil
     from xi.ftable.xi_core import load_all_tables, scan_file_ids
@@ -5468,8 +5492,12 @@ def _zone_duplicate(params: dict) -> dict:
     if not zone_rel:
         raise ValueError("missing 'zone'")
     source_zone_id = params.get("sourceZoneId")
-    if source_zone_id is None:
-        raise ValueError("missing 'sourceZoneId'")
+    from_room = source_zone_id in (None, "")
+    if from_room:
+        source_zone_id = params.get("settingsZoneId")
+        if source_zone_id in (None, ""):
+            raise ValueError("this DAT has no zone id of its own: give 'settingsZoneId', the zone "
+                             "to take the server settings and event/dialog/npc files from")
     source_zone_id = int(source_zone_id)
     zone_name = (params.get("name") or "").strip() or f"Zone_{source_zone_id}_copy"
 
@@ -5531,6 +5559,8 @@ def _zone_duplicate(params: dict) -> dict:
         "name": zone_name, "zoneId": new_zone_id, "fileId": new_fid,
         "datUrl": dat_url, "sourceZoneId": source_zone_id,
     }
+    if from_room:
+        meta["sourceDat"] = zone_rel      # the model is this room's; the rest is the zone's
     ws_new = _workspace_dir(f"ROM10/{NEW_SUBDIR}/{slot_model}.DAT")
     (ws_new / "zone-meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
@@ -5574,8 +5604,56 @@ def _zone_duplicate(params: dict) -> dict:
         "zoneId": new_zone_id, "fileId": new_fid, "datUrl": dat_url,
         "datPath": str(dst_model), "name": zone_name,
         "sourceZoneId": source_zone_id, "companions": companions, "db": db_msg,
-        "server": server_msg,
+        "server": server_msg, "sourceDat": zone_rel if from_room else None,
     }
+
+
+def _zone_mog_houses(params: dict) -> dict:
+    """The mog houses a custom zone can stand in for, and what stands in for each now.
+
+    Params: ``{zone?}`` (the open zone, to mark its own installs).
+    Returns ``{houses: [{dat, name, fileId, model, installed, here, description}],
+    pivot}``; ``pivot`` says whether CatsEyeXI's DATs folder (FFXI_PIVOT_DIR) is set."""
+    from xi import xi_config
+    from xi.zone import xi_bridge_dats as BD
+    zone_rel = _zone_rel(params.get("zone", ""))
+    installed = BD.installed_mog_houses()
+    mine = BD.zone_mirror_ref(zone_rel) if zone_rel else None
+    houses = []
+    for h in BD.mog_houses():
+        rec = installed.get(h["dat"])
+        houses.append({**h, "installed": rec is not None,
+                       "here": bool(rec and mine and rec["file"] == mine),
+                       "description": (rec or {}).get("description") or ""})
+    return {"houses": houses, "pivot": bool(str(xi_config.FFXI_PIVOT_DIR or "").strip())}
+
+
+def _zone_install_mog_house(params: dict) -> dict:
+    """Put the open zone's model in place of a mog house's (a ``copy`` action of the
+    project's ``dats.json``, built into the install and, with ``publishPivot``, the DATs
+    folder). ``{ok, action, log, targets, error?}``.
+
+    Params: ``{zone, house: "ROM/1/20.DAT", name?, publishPivot?}``."""
+    from xi.zone import xi_bridge_dats as BD
+    zone_rel = _zone_rel(params.get("zone", ""))
+    if not zone_rel:
+        raise ValueError("missing 'zone'")
+    house = _zone_rel(params.get("house", ""))
+    if not house:
+        raise ValueError("missing 'house'")
+    label = (params.get("name") or "").strip() or _resolve_zone_id(zone_rel)[1] or zone_rel
+    return BD.install_mog_house(zone_rel, house, label,
+                                pivot=params.get("publishPivot", True) is not False)
+
+
+def _zone_restore_mog_house(params: dict) -> dict:
+    """Take a zone back out of a mog house: the original model goes back.
+    Params: ``{house}``. ``{ok, removed, warnings}``."""
+    from xi.zone import xi_bridge_dats as BD
+    house = _zone_rel(params.get("house", ""))
+    if not house:
+        raise ValueError("missing 'house'")
+    return BD.restore_mog_house(house)
 
 
 def _zone_delete(params: dict) -> dict:

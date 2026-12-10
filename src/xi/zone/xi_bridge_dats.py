@@ -3,7 +3,8 @@
 What the editor puts into the game goes through ``xi dats``, so it is recorded, rebuilt
 the same on another install and taken back out by ``xi dats undo``: a published cutscene
 is an event of the zone's ``zone_events`` action, a custom NPC's name is an entry of the
-zone's ``zone_npcs`` action. The actions live in ``dats.json`` in the active editor
+zone's ``zone_npcs`` action, a zone put in place of a mog house is a ``copy`` action. The
+actions live in ``dats.json`` in the active editor
 project's folder, beside its ``cutscene-defs``, and are committed with the workspace so
 a collaborator can build them into their own install.
 
@@ -208,3 +209,151 @@ def drop_npc(npcid: int) -> dict | None:
     action["npcs"] = keep
     save(path, manifest)
     return {**build(path, action["id"], pivot=True, force=True), "action": action["id"], "removed": False}
+
+
+# ── mog houses ───────────────────────────────────────────────────────────────
+# A mog house has no zone id: the server names a model number and the client loads file
+# id 100 + that number. Measured in a retail FTABLE (2026-12-10): 356, 357, 358, 388, 389,
+# 390 and 391 are the seven DATs of ``xi.zone.xi_list.MOG_HOUSE_NAMES``. So a custom zone
+# stands in for a mog house by having its model at that DAT's path: a ``copy`` action with
+# no file id, which keeps the mog house's ``.base`` and undoes cleanly. Only the model
+# moves; the mog house keeps its own events, dialogue and moogle.
+
+MOG_HOUSE_FILE_IDS: dict[str, int] = {
+    "ROM/1/20.DAT": 356, "ROM/1/21.DAT": 357, "ROM/1/22.DAT": 358, "ROM/1/23.DAT": 388,
+    "ROM/1/45.DAT": 389, "ROM/1/46.DAT": 390, "ROM/1/47.DAT": 391,
+}
+
+
+def mog_house_dat(value: str) -> str | None:
+    """``value`` as one of the mog house DATs (``ROM/1/20.DAT``), else None."""
+    from xi.dats.xi_copy import rel_path
+    rel = (rel_path(value) or "").upper()
+    return next((dat for dat in MOG_HOUSE_FILE_IDS if dat.upper() == rel), None)
+
+
+def mog_houses() -> list[dict]:
+    """The mog houses: ``{dat, name, fileId, model}``, ``model`` the number the server
+    sends for it (the file id less 100)."""
+    from xi.zone.xi_list import MOG_HOUSE_NAMES
+    return [{"dat": dat, "name": MOG_HOUSE_NAMES.get(dat, dat), "fileId": fid, "model": fid - 100}
+            for dat, fid in MOG_HOUSE_FILE_IDS.items()]
+
+
+def zone_mirror(zone_rel: str, create: bool = False) -> Path:
+    """The copy of a zone's model its workspace keeps (``<dat>.edited``, what a Publish
+    leaves): the file a mog house action copies. ``create`` makes the workspace folder."""
+    from xi.zone.xi_bridge import _workspace_dir
+    return _workspace_dir(zone_rel, create=create) / (Path(zone_rel).name + ".edited")
+
+
+def zone_mirror_ref(zone_rel: str) -> str:
+    """How an action of the project's manifest names that file."""
+    from xi.dats.xi_dats import _file_ref
+    return _file_ref(zone_mirror(zone_rel), manifest_path())
+
+
+def _mog_house_action(manifest: dict, house: str) -> dict | None:
+    for a in manifest.get("actions", []):
+        if isinstance(a, dict) and a.get("type") == "copy" and "file_id" not in (a.get("target") or {}) \
+                and mog_house_dat((a.get("target") or {}).get("path") or "") == house:
+            return a
+    return None
+
+
+def installed_mog_houses() -> dict[str, dict]:
+    """What the project puts in place of each mog house: ``{dat: {id, file, description,
+    targets}}``, ``file`` as the action names it."""
+    _path, manifest = load()
+    out = {}
+    for house in MOG_HOUSE_FILE_IDS:
+        a = _mog_house_action(manifest, house)
+        if a is not None:
+            from xi.dats.xi_dats import _action_targets
+            out[house] = {"id": a["id"], "file": (a.get("resources") or {}).get("file") or "",
+                          "description": a.get("description") or "", "targets": _action_targets(a)}
+    return out
+
+
+def install_mog_house(zone_rel: str, house: str, label: str, *, pivot: bool) -> dict:
+    """Put the zone's model, as it is in the game now, in place of the mog house ``house``
+    and build that. ``{ok, action, house, name, log, targets, error?}``."""
+    import shutil
+    from xi import xi_config
+    from xi.zone.xi_bridge import _resolve_dat
+    from xi.zone.xi_list import MOG_HOUSE_NAMES
+    dat = mog_house_dat(house)
+    if dat is None:
+        raise ValueError(f"{house!r} is not a mog house (one of {', '.join(MOG_HOUSE_FILE_IDS)})")
+    if mog_house_dat(zone_rel) == dat:
+        raise ValueError(f"{dat} is this mog house's own model: edit it and Publish instead")
+    src = xi_config.read_path_for(_resolve_dat(zone_rel))
+    if not src.is_file():
+        raise ValueError(f"zone model not found: {zone_rel}")
+    mirror = zone_mirror(zone_rel, create=True)
+    if not mirror.is_file() or mirror.read_bytes() != src.read_bytes():
+        shutil.copy2(src, mirror)
+    path, manifest = load()
+    action = _mog_house_action(manifest, dat)
+    if action is None:
+        action = {"id": "copy.mog_house." + dat[:-4].lower().replace("/", "_"), "type": "copy",
+                  "target": {"path": dat}, "resources": {}}
+        manifest.setdefault("actions", []).append(action)
+    action["description"] = f"{label} in place of {MOG_HOUSE_NAMES.get(dat, dat)}"
+    action["resources"] = {"file": zone_mirror_ref(zone_rel)}
+    save(path, manifest)
+    built = build(path, action["id"], pivot=pivot)
+    return {**built, "action": action["id"], "house": dat, "name": MOG_HOUSE_NAMES.get(dat, dat),
+            "manifest": str(path)}
+
+
+def restore_mog_house(house: str) -> dict:
+    """Take the project's model back out of a mog house, in every target it was built into
+    (the install's ``.base`` goes back; the DATs folder's copy is deleted), and drop the
+    action. ``{ok, removed, house, warnings}``; ``removed`` False when nothing was there."""
+    from xi.dats import xi_copy as CP
+    from xi.dats import xi_dats as D
+    dat = mog_house_dat(house)
+    if dat is None:
+        raise ValueError(f"{house!r} is not a mog house")
+    path, manifest = load()
+    action = _mog_house_action(manifest, dat)
+    if action is None:
+        return {"ok": True, "removed": False, "house": dat, "warnings": []}
+    try:
+        src = D._resolve_raw_source((action.get("resources") or {}).get("file") or "", path, manifest)
+    except Exception:  # noqa: BLE001 — the workspace copy may be gone; undo doesn't need it
+        src = None
+    warnings: list[str] = []
+    for name in D._action_targets(action):
+        try:
+            root = D._target_root(name)
+        except Exception as e:  # noqa: BLE001 — e.g. FFXI_PIVOT_DIR unset since
+            warnings.append(f"{name}: {e}")
+            continue
+        _n, warns = CP.undo(action, root, in_install=name == "dir", src=src)
+        warnings += warns
+    manifest["actions"] = [a for a in manifest.get("actions", []) if a is not action]
+    save(path, manifest)
+    return {"ok": True, "removed": True, "house": dat, "warnings": warnings}
+
+
+def refresh_mog_houses(zone_rel: str) -> list[dict]:
+    """After a Publish of ``zone_rel``: rebuild each mog house this zone stands in for, into
+    the targets it was built into, so the mog house is never a publish behind.
+    ``[{house, name, ok, error?}]``; empty when the zone stands in for none."""
+    from xi.dats.xi_dats import _action_targets
+    path = manifest_path()
+    if not path.exists():
+        return []
+    mine = zone_mirror_ref(zone_rel)
+    done = []
+    for h in mog_houses():
+        _path, manifest = load()
+        action = _mog_house_action(manifest, h["dat"])
+        if action is None or (action.get("resources") or {}).get("file") != mine:
+            continue
+        built = build(path, action["id"], pivot="pivot" in _action_targets(action))
+        done.append({"house": h["dat"], "name": h["name"], "ok": built["ok"],
+                     **({"error": built["error"]} if not built["ok"] else {})})
+    return done
