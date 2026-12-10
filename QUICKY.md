@@ -284,6 +284,7 @@ xi zone package             # bundle custom zones (DATs, tables, override-tree t
 xi zone patch-proto         # convert a prototype zone's 0x54 placement records to retail 0x64
 xi zone import-collision    # replace/append the whole collision from an OBJ (--compact-buckets, --reset)
 xi zone edit                # recolour an existing zone in place (--hue, --texture, --range, --fog-tint …)
+xi zone weather             # give an existing zone another zone's weather (--from ZONE, --no-apply-db, --dry-run)
 xi zone check               # a zone model's structure + the client's limits (--all, --base ZONE, --json)
 xi zone tags                # renderer tags in a zone DAT, by mesh (--set "xi_mirror=mirror, reflect=0.9", --clear, --json)
 xi zone fx

@@ -4140,6 +4140,37 @@ def _export(params: dict) -> dict:
             "removed": removed,
         }
 
+    # "Weather from <zone>": swap this zone's weat subtree for the donor's on the DAT just
+    # written, then (standard leg only) copy the donor's zone_weather row, so the server
+    # only asks for a weather the DAT now has. The DB step never fails a publish.
+    weather = changes.get("weather") if isinstance(changes.get("weather"), dict) else None
+    weather_source = (weather or {}).get("sourceZone") or ""
+    if weather_source:
+        from xi.zone.xi_weather import copy_weather_rotation, copy_zone_weather
+        from xi.xi_config import DB_AUTOAPPLY, FFXI_HD_DIR, hd_path_for, read_path_for
+        donor_rel = _zone_rel(weather_source)
+        if not donor_rel:
+            raise ValueError("invalid weather source zone")
+        donor = _resolve_dat(donor_rel)
+        donor_dat = read_path_for(donor)
+        if use_hd and FFXI_HD_DIR and hd_path_for(donor).exists():
+            donor_dat = hd_path_for(donor)      # the HD leg takes the donor's HD sky textures
+        w = copy_zone_weather(dat, donor_dat, target_path=out)
+        results["weather"] = {"sourceZone": donor_rel, **{k: w[k] for k in (
+            "weathers", "envs", "outdoor", "meshes", "textures", "dropped", "added", "was")}}
+        if not use_hd:
+            zid, did = _resolve_zone_id(zone_rel)[0], _resolve_zone_id(donor_rel)[0]
+            if not DB_AUTOAPPLY:
+                results["weather"]["db"] = "skipped (XI_DB_AUTOAPPLY is off)"
+            elif zid is None or did is None:
+                results["weather"]["db"] = "skipped (zone id unknown)"
+            else:
+                try:
+                    copy_weather_rotation(zid, did)
+                    results["weather"]["db"] = f"zone_weather row of zone {did} copied to zone {zid}"
+                except Exception as exc:
+                    results["weather"]["db"] = f"skipped ({exc})"
+
     # HD shares the std workspace (same zone_rel); keep its mirror under a distinct name
     # so a combined std+HD publish doesn't have the two legs clobber each other's .edited.
     edited = d / (dat.name + (".hd.edited" if use_hd else ".edited"))

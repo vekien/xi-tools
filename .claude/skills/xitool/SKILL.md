@@ -297,6 +297,7 @@ xi zone tags ROM/1/41 [--set "xi_mirror=mirror, reflect=0.9"] [--clear]     # re
 xi zone import ROM/1/41 [edited.glb] [--prune] [--add-collision blocker.obj [--scale 0.1]]
 xi zone import-json zone-changes.json [--dry-run] [--pivot]   # editor change-set
 xi zone edit 244 --hue 180 [--texture "suny*:lightness=-70"] [--fog-end 120] [--dry-run]   # recolour in place
+xi zone weather 400 --from 105 [--no-apply-db] [--dry-run]   # another zone's sky, lighting, fog + weather rotation; indoor -> outdoor
 xi zone reset ROM/1/41
 xi object export ROM/1/41 gaitou01
 xi object import ROM/1/41 lamp.glb --name lamp --pos -8.8 0 -7.7 --rot 3.142 1.044 3.142

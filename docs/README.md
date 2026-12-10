@@ -109,6 +109,7 @@ and per-object mesh (0x2A) import/export.
 | [zone/import-json.md](zone/import-json.md) | JSON change-set format used by the web level editor |
 | [zone/collision.md](zone/collision.md) | Player-collision mesh (MZB): format, export, adding blockers |
 | [zone/edit.md](zone/edit.md) | `xi zone edit`: recolour an existing zone in place (colours, per-texture settings, lighting, fog) |
+| [zone/weather.md](zone/weather.md) | `xi zone weather`: give an existing zone another zone's weather (the `weat` directory and the `zone_weather` row), and what makes a zone indoor |
 | [zone/check.md](zone/check.md) | `xi zone check`: a zone model's structure and the client's limits, before loading it (every retail zone checks clean) |
 | [zone/tags.md](zone/tags.md) | `xi zone tags`: renderer tags stored in a zone DAT by mesh name (for VanaCore), and the section they live in |
 | [zone/navmesh.md](zone/navmesh.md) | Server navmesh (`.nav`): bake from collision via Recast/Detour |

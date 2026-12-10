@@ -122,6 +122,7 @@ See [`.env.sample`](.env.sample) for the full list.
 - Collision mesh modifications
 - Object export/import/replace/clone/delete/set-placement/swap-placement
 - `xi zone new`, `make-template`, `scaffold-server`, `delete`, `footsteps`
+- `xi zone weather` — give an existing zone another zone's sky, lighting, fog and weather rotation
 - `xi zone package` — bundle a custom zone with everything it needs into one deployable package
 - Template zones built from prototype geometry; `xi zone patch-proto` converts pre-production zones so the retail client reads them
 - Collision: export to OBJ, append authored blockers, strip or fully replace the mesh (`xi zone import-collision`, `--compact-buckets` for dense meshes)
