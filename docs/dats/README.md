@@ -724,8 +724,8 @@ Model edits:
   [../anim/schedule.md](../anim/schedule.md#as-a-dats-action-every-copy-of-the-model)): a clip
   put into a model DAT, from a `.gltf` (built as `xi anim import --add` builds it) or copied
   out of another DAT under a new name (`source`; it must drive no joint past the model's
-  skeleton), plus the `0x07` routine that plays it (cloned as `xi anim schedule add` does;
-  `schedule: false` for none). A clip that replaces one the model has gets no routine of its
+  skeleton), plus the `0x07` routine that plays it (cloned as `xi anim schedule add` does, or
+  built from scratch when the model has no routine to clone; `schedule: false` for none). A clip that replaces one the model has gets no routine of its
   own unless `schedule` asks, and the window of the routine that plays it grows to fit. Each
   target's own copy of the model is edited: the install's, the pivot folder's, and with
   `--hd` the HD folder's. Records each section it wrote (clip or routine, with its SHA-1) per

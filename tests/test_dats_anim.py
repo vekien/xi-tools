@@ -408,3 +408,168 @@ def test_a_model_with_only_a_plays_routine_gets_one_cut_down_to_its_clip(gob):
     assert len(new) == 160 and new[-24:-8] == old[-16:]            # sec3 kept, after the one play
     assert run("undo", "goblin", "--yes").exit_code == 0
     assert gob["model"].read_bytes() == goblin
+
+
+START, END = bytes([0x01, 0x02]) + bytes(6), bytes([0x00, 0x02]) + bytes(6)
+
+
+def routine_of(tag: bytes, sec2: bytes) -> bytes:
+    """A routine in the retail layout (sec1 / sec2 at 64 / 80, sec3 after sec2) running ``sec2``."""
+    body = bytearray(0x40)
+    struct.pack_into("<4I", body, 0x10, 64, 80, 80 + len(sec2) + (-len(sec2) % 16), 1)
+    body[0x30:0x32] = b"\x00\x01"
+    body += sec2 + bytes(-len(sec2) % 16) + b"\x00\x01" + bytes(14)
+    return section(tag, 0x07, bytes(body))
+
+
+def qiqirn() -> bytes:
+    """A model with no routine to clone, as a qiqirn's (ROM4/2/53, ROM/189/39): pop0 runs another
+    routine (0x03), init is markers only; the routines come first, as there."""
+    runs = bytes([0x03, 0x04, 0, 0]) + bytes(4) + b"init" + bytes(4)
+    return (routine_of(b"pop0", START + runs + END) + routine_of(b"init", START + END)
+            + skeleton() + clip("idl0") + clip("wlk0"))
+
+
+def test_a_model_with_no_routine_to_clone_gets_one_built_from_scratch(gob):
+    """The routine is built in the one layout of the 195 retail single-clip routines measured:
+    160 bytes, sec1/sec2/sec3 at 64/80/144, start marker, one 40-byte play, end marker; the play
+    waits out its window (delay = window = totalDelay). It goes after the model's last routine."""
+    from xi.event.xi_event import _routine_sec2_commands
+    from xi.entity.anim.xi_schedule import find_clean_donor
+    q = qiqirn()
+    assert find_clean_donor(q) is None
+    gob["model"].write_bytes(q)
+    prepare_bank("--loops", "1")
+    r = run("build", "goblin")
+    assert r.exit_code == 0, r.output
+    assert "routine 'gbw0' built from scratch" in r.output
+    data = gob["model"].read_bytes()
+    assert names(data, 0x07) == ["pop0", "init", "gbw0"]
+    new = sec(data, 0x07, "gbw0")
+    assert len(new) == 160 and new[4:8] == struct.pack("<I", encode_section_meta(160, 0x07))
+    assert struct.unpack_from("<4I", new, 0x20) == (64, 80, 144, 20)
+    assert new[0x40:0x50] == new[0x90:] == b"\x00\x01" + bytes(14)
+    assert new[0x50:0x58] == START and new[0x80:0x90] == END + bytes(8)
+    assert new[0x58:0x5A] == b"\x05\x0a" and struct.unpack_from("<2f", new, 0x68) == (1.0, 1.0)
+    cmds = _routine_sec2_commands(data, "gbw0")
+    assert [(c["op"], c["ref"]) for c in cmds] == [(0x01, None), (0x05, "gbw?"), (0x00, None)]
+    play = cmds[1]
+    assert (play["delay"], play["dur"], play["maxLoops"], play["transIn"], play["transOut"]) == (20, 20, 1, 15, 15)
+    assert run("build", "goblin").exit_code == 0                  # a rebuild on top changes nothing
+    assert gob["model"].read_bytes() == data
+    assert run("undo", "goblin", "--yes").exit_code == 0
+    assert gob["model"].read_bytes() == q
+
+
+def test_schedule_add_and_create_build_from_scratch_too(gob):
+    from xi.entity.anim import xi_schedule as S
+    from xi.event.xi_event import _routine_sec2_commands
+    gob["model"].write_bytes(qiqirn())
+    said = []
+    info = S.add_schedule(gob["model"], "idl0", "tst0", loop=False, echo=said.append)
+    assert info["donor"] is None and "built from scratch" in said[0]
+    steps = [S.ScheduleStep("wlk0"), S.ScheduleStep("idl0")]
+    # The routine built is a clean single-clip one, so the next is cloned from it.
+    assert S.create_schedule(gob["model"], "sit1", steps, echo=said.append)["donor"] == "tst0"
+    gob["model"].write_bytes(qiqirn())
+    info = S.create_schedule(gob["model"], "sit0", steps, echo=said.append)
+    assert info["donor"] is None and "built from scratch" in said[-4]   # header, 2 clips, footer
+    data = gob["model"].read_bytes()
+    assert names(data, 0x07) == ["pop0", "init", "sit0"]
+    assert [(c["op"], c["ref"]) for c in _routine_sec2_commands(data, "sit0")] == [
+        (0x01, None), (0x05, "wlk?"), (0x05, "idl?"), (0x00, None)]
+    assert struct.unpack_from("<I", sec(data, 0x07, "sit0"), 0x2C)[0] == info["totalDelay"]
+
+
+# ── the docs example (docs/anim/schedule.md): docs/anim/examples/qiqirn.json ──
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "docs" / "anim" / "examples" / "qiqirn.json"
+QIQIRNS = ("ROM4/2/53.DAT", "ROM/189/39.DAT")         # model ids 1581, 1736
+QIQIRN_BANK = "ROM/258/81.DAT"
+
+
+def qiqirn_bank() -> bytes:
+    """The DAT the example takes wz00 from (the retail one holds effect sections too)."""
+    return clip("wz00", 6, turn=0.5) + clip("wz01", 3, turn=0.25)
+
+
+@pytest.fixture
+def qiq(game: Path, tmp_path: Path, monkeypatch):
+    """The example's game files on synthetic bytes: both qiqirn models, the bank, and an HD
+    folder with its own copy of each model, as the HD pack has."""
+    import xi.xi_config as cfg
+    hd = tmp_path / "hd"
+    for rel in QIQIRNS:
+        put(game, rel, qiqirn())
+        put(hd, rel, qiqirn() + HD_TEX)
+    put(game, QIQIRN_BANK, qiqirn_bank())
+    monkeypatch.setattr(cfg, "FFXI_HD_DIR", str(hd))
+    return {rel: (game / Path(*rel.split("/")), hd / Path(*rel.split("/"))) for rel in QIQIRNS}
+
+
+def test_the_docs_example_is_valid_and_is_what_its_prepare_commands_write(qiq):
+    example = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    assert errors(load("package.json"), example) == []
+    for a in example["actions"]:
+        assert AB.validate_action(a) == [] and errors(load("anim.json"), a) == []
+    for target in ("ROM4/2/53", "ROM/189/39"):
+        r = run("prepare", "ROM/258/81", "--type", "anim", "--source-clip", "wz00", "--target", target,
+                "--clip", "gsa0", "--loops", "1", "--project", "qiqirn")
+        assert r.exit_code == 0, r.output
+    assert json.loads(Path("projects/qiqirn.json").read_text(encoding="utf-8")) == example
+
+
+def test_the_docs_example_builds_into_every_copy_and_undo_takes_it_out(qiq):
+    """``xi dats build`` on the example file as the docs run it (dry run, --hd, a rebuild, undo),
+    each with the outcome it should have: wz00's bytes as gsa0 in all four copies of the two
+    models, and a routine built from scratch that plays it once."""
+    import shutil
+    proj = Path("projects/qiqirn.json")
+    proj.parent.mkdir(exist_ok=True)
+    shutil.copyfile(EXAMPLE, proj)
+    example = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+
+    def untouched():
+        return all(inst.read_bytes() == qiqirn() and hd.read_bytes() == qiqirn() + HD_TEX
+                   for inst, hd in qiq.values())
+
+    r = run("build", "qiqirn", "--dry-run")
+    assert r.exit_code == 0, r.output
+    assert "has its own ROM4/2/53.DAT" in r.output and "build with --hd to change it too" in r.output
+    r = run("build", "qiqirn", "--hd", "--dry-run")
+    assert r.exit_code == 0, r.output
+    assert r.output.count("routine 'gsa0' built from scratch") == 4 and "Dry run" in r.output
+    assert untouched() and json.loads(proj.read_text(encoding="utf-8")) == example
+
+    r = run("build", "qiqirn", "--hd")
+    assert r.exit_code == 0, r.output
+    wz00 = sec(qiqirn_bank(), 0x2B, "wz00")
+    for inst, hd in qiq.values():
+        for p, orig in ((inst, qiqirn()), (hd, qiqirn() + HD_TEX)):
+            data = p.read_bytes()
+            assert p.with_name(p.name + ".base").read_bytes() == orig
+            assert names(data, 0x2B) == ["idl0", "wlk0", "gsa0"]
+            assert sec(data, 0x2B, "gsa0")[4:] == wz00[4:]           # wz00's bytes, renamed
+            assert names(data, 0x07) == ["pop0", "init", "gsa0"]
+            routine = sec(data, 0x07, "gsa0")
+            assert len(routine) == 160 and struct.unpack_from("<4I", routine, 0x20) == (64, 80, 144, 20)
+            play = play_cmd(data, "gsa0")
+            assert (play["ref"], play["delay"], play["dur"], play["maxLoops"], play["transIn"],
+                    play["transOut"]) == ("gsa?", 20, 20, 1, 15, 15)  # 2 x (6 - 1) / 0.5, once
+        assert sec(hd.read_bytes(), 0x20, "tex_") == HD_TEX          # still the HD pack's copy
+    results = {a["id"]: a["result"] for a in json.loads(proj.read_text(encoding="utf-8"))["actions"]}
+    assert set(results) == {"anim.rom4_2_53.gsa0", "anim.rom_189_39.gsa0"}
+    for res in results.values():
+        assert res["targets"] == ["dir", "hd"]
+        for root in ("dir", "hd"):
+            assert [(e["kind"], e["name"], e["retail"]) for e in res["roots"][root]] == [
+                ("clip", "gsa0", False), ("routine", "gsa0", False)]
+
+    once = {p: p.read_bytes() for pair in qiq.values() for p in pair}
+    r = run("build", "qiqirn", "--hd")
+    assert r.exit_code == 0 and "already built" in r.output
+    assert all(p.read_bytes() == data for p, data in once.items())
+
+    r = run("undo", "qiqirn", "--yes")
+    assert r.exit_code == 0, r.output
+    assert untouched() and not proj.exists()
