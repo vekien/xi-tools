@@ -389,7 +389,9 @@ def convert_with_temp_output(texconv: str, texconv_args: list[str], desired_outp
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
         run_texconv(texconv, [*texconv_args, "-o", str(tmp_path)])
-        produced_files = list(tmp_path.glob(f"*{produced_suffix}"))
+        # texconv names its output with an upper-case extension on Windows; under wine on Linux
+        # it writes lower case, and a case-sensitive glob there finds nothing.
+        produced_files = [f for f in tmp_path.iterdir() if f.suffix.lower() == produced_suffix.lower()]
         if len(produced_files) != 1:
             raise RuntimeError(
                 f"Expected exactly one {produced_suffix} file from texconv, found {len(produced_files)}"

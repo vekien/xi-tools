@@ -34,6 +34,11 @@ See also: [export.md](export.md) for producing the editable model.
 4. Serializes the geometry into one or more `0x2A` mesh sections and rebuilds the DAT.
 5. Encodes any **new** textures (added in the DCC, not already in the DAT) into
    `0x20` DXT sections and injects them; the mesh references them by material name.
+   Encoding uses `texconv` (`TEXCONV_PATH`). If a texture can't be encoded (texconv
+   missing or failing), the import stops with the texture's name and texconv's reason
+   and writes nothing: carrying on would leave the mesh pointing at a texture the DAT
+   doesn't have. Edited textures that replace ones already in the DAT are handled the
+   same way.
 
 It prints a before/after comparison (file size, mesh sections, vertices, draws,
 triangles) so you can watch the geometry budget.

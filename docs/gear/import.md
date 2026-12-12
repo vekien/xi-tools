@@ -62,7 +62,9 @@ uv run xi gear import Galka main 1 sword.glb --scale 0.5
 
 - The import replaces **all mesh sections** in the target DAT with the GLB geometry.
 - Texture sections referenced by name are preserved; new textures added in the GLB
-  are encoded and inserted as new `0x20` sections automatically.
+  are encoded (with `texconv`) and inserted as new `0x20` sections automatically. A
+  texture that can't be encoded stops the import with its name and the reason, and
+  nothing is written.
 - Writes the DAT back in place under `FFXI_DIR` — the pristine bytes are kept in a
   `<dat>.base` backup.
 - The `ffxi_root_correction` node exported by `xi gear export` is automatically

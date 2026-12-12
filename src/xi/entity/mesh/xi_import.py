@@ -970,6 +970,20 @@ def encode_png_to_texture_section(section_id: str, tex_name: str, png_path: Path
     return build_texture_section(section_id, tex_name, info.width, info.height, raw, dxt1)
 
 
+def encode_texture_or_fail(section_id: str, tex_name: str, png_path: Path, tmp_dir: Path,
+                           **kwargs) -> bytes:
+    """encode_png_to_texture_section for a texture the mesh will reference: a failure raises a
+    ValueError naming the texture and texconv's reason, rather than returning None. A full import
+    that skipped it would write a mesh whose 0x8000 reference names a texture the DAT doesn't
+    have (seen on Linux, where texconv wasn't on PATH: the import reported success)."""
+    try:
+        return encode_png_to_texture_section(section_id, tex_name, png_path, tmp_dir,
+                                             raise_errors=True, **kwargs)
+    except (FileNotFoundError, RuntimeError, ValueError, OSError) as exc:
+        raise ValueError(f"Texture {tex_name.strip()!r} ({png_path.name}) could not be encoded, "
+                         f"so the mesh would point at a texture the DAT doesn't have: {exc}") from exc
+
+
 def split_into_sections(vertices: List[ImportVertex], primitives: List[ImportPrimitive], max_bytes: int = 120000, max_verts: int = 30000):
     """Pack geometry into multiple section-sized batches. A single 0x2A section
     is bounded by maybeVertexDataSize (u16 words -> 131070 vertex-data bytes) and
@@ -1345,17 +1359,13 @@ def build_imported_dat(data: bytes, model_path: Path, *,
                 n += 1
                 sid = (base_sid[:3] + str(n))[:4]
             used_ids.add(sid)
-            sec = encode_png_to_texture_section(sid, tex_name, png, Path(tmp_dir), max_size=TEXTURE_CLAMP)
-            if sec is not None:
-                texture_sections.append(sec)
+            texture_sections.append(encode_texture_or_fail(sid, tex_name, png, Path(tmp_dir), max_size=TEXTURE_CLAMP))
 
         # Overwrite edited textures that already exist in the DAT (PNG -> DDS ->
         # in-place 0x20 swap, keeping the section id + name so mesh refs resolve).
         replace_sections: Dict[int, bytes] = {}
         for idx, sid, tex_name, png in collect_texture_replacements(doc, buffers, gltf_path, data, sections, Path(tmp_dir)):
-            sec = encode_png_to_texture_section(sid, tex_name, png, Path(tmp_dir))
-            if sec is not None:
-                replace_sections[idx] = sec
+            replace_sections[idx] = encode_texture_or_fail(sid, tex_name, png, Path(tmp_dir))
 
         rebuilt = rebuild_dat(data, sections, mesh_blobs, texture_sections, replace_sections)
         stats = {
