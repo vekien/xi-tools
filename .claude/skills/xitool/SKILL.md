@@ -184,7 +184,9 @@ Rules that follow:
   ≥ 600 crashes. Look-at ~2 m from eye; multi-point routes use interp mode 4.
 - A cutscene can only `SetAction` a **`0x07` schedule routine**, never a raw clip — new
   animation clips need `xi anim schedule add` (as content: a `dats` `anim` action, which
-  adds the routine too and with `--hd` edits the HD pack's copy of the model as well).
+  adds the routine too and with `--hd` edits the HD pack's copy of the model as well). The
+  routine is cloned from one the model has, or built from scratch in the retail single-clip
+  layout when it has none (a qiqirn's `ROM4/2/53`).
 
 ## 3. Where to look (teach yourself before answering)
 

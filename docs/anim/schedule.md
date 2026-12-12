@@ -63,8 +63,33 @@ routine is spliced in beside the donor so its clip reference resolves the same w
 
 If the model has no clean single-clip routine to clone, a routine of markers and plays only
 is cloned instead with its plays cut down to the one (a goblin's `@tl0`, see
-[below](#as-a-dats-action-every-copy-of-the-model); not yet verified in game). With only
-complex ones (sub-routines/sounds/vfx) it refuses rather than drag their extra commands along.
+[below](#as-a-dats-action-every-copy-of-the-model); not yet verified in game).
+
+### A model with no routine to clone: built from scratch
+
+A model with neither, only routines that run sub-routines, sounds or effects (or none at all),
+gets the routine built from scratch. A qiqirn (model ids 1581 / 1736, `ROM4/2/53` /
+`ROM/189/39`) is one: its only routines are `pop0`, which runs other routines, and `init`,
+markers only.
+
+Nothing in the built routine is guessed. Every retail single-clip routine measured has the same
+160 bytes (195 routines in 153 model DATs, every 13th model id), apart from the tag, the
+play's delay, window, clip, blend and loops, and `totalDelay`:
+
+| Offset | Bytes |
+|---|---|
+| `0x20` | sec1 / sec2 / sec3 at `0x40` / `0x50` / `0x90`, then `totalDelay` |
+| `0x40` | sec1: an end marker (`00 01`) |
+| `0x50` | sec2: a start marker (`01 02`, 8 bytes) |
+| `0x58` | the play (`05 0a`, 40 bytes; the f32s at `+16` / `+20` are `1.0`) |
+| `0x80` | sec2: an end marker (`00 02`, 8 bytes) |
+| `0x90` | sec3: an end marker (`00 01`) |
+
+175 of the 195 wait out their play (delay = window = `totalDelay`), so a built routine does
+too. It goes after the model's last routine, where retail keeps them (before its first clip
+when it has none). The console line says `built from scratch` where it would name the routine
+it cloned. Once the model has a built routine, a later `add` or `create` clones that one.
+Not yet verified in game.
 
 ## `schedule create` — chain several clips
 
@@ -94,8 +119,8 @@ flags it runs non-interactively on the same defaults:
   (retail `ssit` is `10/0 → 0/20`).
 
 Like `add` it clones the donor routine, but replaces its single play command with one
-per clip, shifting the sec1/sec2/sec3 header offsets and re-padding the section. The
-same donor requirement applies. Re-using an existing `--tag` replaces that routine;
+per clip, shifting the sec1/sec2/sec3 header offsets and re-padding the section. A model
+with no routine to clone gets one built from scratch, as `add` does. Re-using an existing `--tag` replaces that routine;
 `schedule edit` can still tune blend afterwards (loops/dur are per-command, so `edit`
 refuses them on chains — re-run `create` instead).
 
@@ -225,7 +250,77 @@ replaced by the one play (sec3's offset moves back by the bytes taken out, `tota
 restamped to the new play's delay), the way `schedule create` grows a routine for a chain.
 `schedule add` and `schedule create` use the same fallback on a model like it.
 
-Not yet verified in game through this action, nor the cloned-down routine. The same edit
+A model with no routine to clone at all gets one
+[built from scratch](#a-model-with-no-routine-to-clone-built-from-scratch).
+
+### Example: a clip on both qiqirn models, with a routine built from scratch
+
+The qiqirn NPC models, model ids 1581 (`ROM4/2/53`) and 1736 (`ROM/189/39`), have no routine
+to clone. `ROM/258/81` (the bank the model viewer pairs with the Qiqirn) holds `wz00`, made
+for their 108-joint skeleton (it drives joints up to 107). Put it into both as `gsa0`, played
+once:
+
+```bash
+uv run xi dats prepare ROM/258/81 --type anim --source-clip wz00 --target ROM4/2/53 --clip gsa0 --loops 1 --project qiqirn
+uv run xi dats prepare ROM/258/81 --type anim --source-clip wz00 --target ROM/189/39 --clip gsa0 --loops 1 --project qiqirn
+uv run xi dats build qiqirn --hd --dry-run
+uv run xi dats build qiqirn --hd
+```
+
+The two `prepare` commands write `projects/qiqirn.json`, the same file as
+[examples/qiqirn.json](examples/qiqirn.json). To start from that file instead, copy it to
+`projects/qiqirn.json` and run the two `build` commands (a build records its `result` in the
+project file, so build a copy, not the file in `docs/`):
+
+```json
+{
+  "schema": "xi.dats.v1",
+  "name": "qiqirn",
+  "version": 1,
+  "roots": {"standard": "projects/ffxi", "hd": "projects/ffxi-hd", "resources": "projects/resources"},
+  "actions": [
+    {
+      "id": "anim.rom4_2_53.gsa0",
+      "type": "anim",
+      "target": {"dat": "ROM4/2/53.DAT", "animation": "gsa0"},
+      "source": {"dat": "ROM/258/81.DAT", "clip": "wz00"},
+      "schedule": {"loops": 1}
+    },
+    {
+      "id": "anim.rom_189_39.gsa0",
+      "type": "anim",
+      "target": {"dat": "ROM/189/39.DAT", "animation": "gsa0"},
+      "source": {"dat": "ROM/258/81.DAT", "clip": "wz00"},
+      "schedule": {"loops": 1}
+    }
+  ]
+}
+```
+
+The HD folder has its own copy of both models, so build with `--hd`; without it the build
+warns that the client loads the HD copy instead. The dry run on a retail install:
+
+```text
+Planned actions:
+  anim.rom4_2_53.gsa0 (anim) [Base install]: ROM/258/81.DAT wz00 -> ROM4/2/53.DAT clip 'gsa0' (72 frames)
+     - routine 'gsa0': plays 'gsa0', plays 1x then holds, blend 15 frames
+     - routine 'gsa0' built from scratch: the model has no single-clip routine to clone
+  anim.rom4_2_53.gsa0 (anim) [HD overlay]: ROM/258/81.DAT wz00 -> ROM4/2/53.DAT clip 'gsa0' (72 frames)
+  …
+  anim.rom_189_39.gsa0 (anim) [HD overlay]: ROM/258/81.DAT wz00 -> ROM/189/39.DAT clip 'gsa0' (72 frames)
+     - routine 'gsa0': plays 'gsa0', plays 1x then holds, blend 15 frames
+     - routine 'gsa0' built from scratch: the model has no single-clip routine to clone
+```
+
+Server side, `npc:entityAnimationPacket("gsa0")` fires it. A clip from another bank works
+the same way: `xi anim list <bank DAT>` lists its clips, and one made for another skeleton is
+refused. `--tag` names the routine apart from the clip, `--blend` sets the crossfade, and
+`xi dats undo qiqirn` takes the clip and the routine back out of every copy.
+[`tests/test_dats_anim.py`](../../tests/test_dats_anim.py) builds this file on synthetic
+qiqirn models.
+
+Not yet verified in game through this action, nor the cloned-down routine, nor a routine
+built from scratch. The same edit
 made by hand (a gesture from a cutscene bank put into the goblin model, fired with
 `entityAnimationPacket`) was reported working on a CatsEyeXI server, with the HD pack's copy
 edited too.

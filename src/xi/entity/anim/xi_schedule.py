@@ -7,14 +7,18 @@ schedules **``0x07`` EffectRoutine** tags — never a raw ``0x2B`` skeleton clip
 freshly imported clip (``anim import``) is invisible to the cutscene author until a
 routine wraps it: this module builds that routine.
 
-Rather than synthesise the sec1/sec2/sec3 headers from scratch (fragile), it
-**clones a clean single-clip routine already in the model** (e.g. ``corp`` — sec2 is
+It **clones a clean single-clip routine already in the model** (e.g. ``corp`` — sec2 is
 just a start marker + one ``0x05`` play + end; a model with none, such as a goblin, a
 routine of markers and plays only, its plays cut to one) and retargets three fixed fields: the
 section name (the new action tag), the ``0x05`` command's clip DatId (``+8``), its
 ``duration`` (``+6``), and ``maxLoops`` (``+30``: ``0`` = loop forever, ``1`` = play
 once then hold). The new section is spliced in right after the donor so it shares the
 donor's directory scope and its clip ref resolves the same way.
+
+A model with neither (a qiqirn, ``ROM4/2/53``: only ``pop0``, which runs sub-routines, and
+``init``, markers only) gets the routine built from scratch (:func:`scratch_routine`): every
+retail single-clip routine measured has one fixed 160-byte layout, so nothing is guessed. It
+goes after the model's last routine, beside the others.
 
 See ``docs/fx/effect_system.md`` §3 and ``docs/cutscene_authoring.md``.
 """
@@ -24,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from xi.common.xi_section import set_section_size
+from xi.common.xi_section import encode_section_meta, set_section_size
 from xi.xi_config import editable_dat, read_path_for
 from xi.entity.anim.xi_export import (
     parse_sections, read_animation_header, GAME_FPS,
@@ -77,11 +81,52 @@ def _clip_ref(clip_name: str) -> bytes:
 class Donor:
     off: int
     size: int
-    tag: str
+    tag: Optional[str]    # None when built from scratch
     cmd_pos: int          # byte offset of the 0x05 command within the section
     entry_len: int        # length of that command entry
     run_len: Optional[int] = None    # a plays-only donor: bytes of its whole run of 0x05 plays
     template_pos: Optional[int] = None   # …and the play cloned for each new one (its last)
+    blob: Optional[bytes] = None     # built from scratch: the routine itself (not in the DAT)
+
+
+# The one layout of a retail single-clip routine. 195 routines of markers and one play, in
+# every 13th model id's DAT (153 DATs, 2026-12-08), are all this 160-byte section byte for
+# byte except the tag, the play's delay / window / clip / blend / loops and totalDelay:
+# sec1/sec2/sec3 at 0x40/0x50/0x90; sec1 and sec3 an end marker (00 01); sec2 a start
+# marker (01 02), one 40-byte play (05 0a; the f32s at +16/+20 are 1.0) and an end marker
+# (00 02). 175 of them wait out their play: delay = window = totalDelay.
+_SCRATCH_SIZE, _SCRATCH_PLAY = 160, 0x58
+
+
+def scratch_routine() -> bytes:
+    """A single-clip ``0x07`` routine in the retail layout above, its tag blank and its
+    play's clip, delay, window, blend and loops zero (the builders fill them)."""
+    out = bytearray(_SCRATCH_SIZE)
+    struct.pack_into("<I", out, 4, encode_section_meta(_SCRATCH_SIZE, ROUTINE_TYPE))
+    struct.pack_into("<4I", out, 0x20, 0x40, 0x50, 0x90, 0)
+    out[0x40:0x42] = b"\x00\x01"                      # sec1: end
+    out[0x50:0x52] = b"\x01\x02"                      # sec2: start
+    out[_SCRATCH_PLAY:_SCRATCH_PLAY + 2] = b"\x05\x0a"    # play, 10 dwords
+    struct.pack_into("<2f", out, _SCRATCH_PLAY + 16, 1.0, 1.0)
+    out[0x80:0x82] = b"\x00\x02"                      # sec2: end
+    out[0x90:0x92] = b"\x00\x01"                      # sec3: end
+    return bytes(out)
+
+
+def _routine_donor(data: bytes) -> Donor:
+    """The model's routine to clone (:func:`find_clean_donor`), else one built from scratch."""
+    return find_clean_donor(data) or Donor(off=-1, size=_SCRATCH_SIZE, tag=None,
+                                           cmd_pos=_SCRATCH_PLAY, entry_len=40,
+                                           blob=scratch_routine())
+
+
+def _donor_bytes(data: bytes, donor: Donor) -> bytes:
+    return donor.blob if donor.blob is not None else data[donor.off: donor.off + donor.size]
+
+
+def _origin(info: dict) -> str:
+    return (f"cloned from {info['donor']!r}" if info.get("donor")
+            else "built from scratch: the model has no single-clip routine to clone")
 
 
 def find_clean_donor(data: bytes) -> Optional[Donor]:
@@ -173,13 +218,11 @@ def build_routine_section(data: bytes, routine_tag: str, clip_name: str,
     ``max_loops`` is the format's u16 at ``+30`` (``0`` = forever, ``N`` = play N
     times then hold; retail cast uses e.g. x28). When omitted, ``loop`` maps to
     ``0`` / ``1``.
+
+    A model with no routine to clone gets one built from scratch (:func:`scratch_routine`),
+    ``info["donor"]`` None.
     """
-    donor = find_clean_donor(data)
-    if donor is None:
-        raise ValueError(
-            "No clean single-clip routine to clone in this DAT — it has only complex "
-            "routines (sub-routines / sounds / vfx). Cloning those would drag their "
-            "extra commands along, so schedule creation is refused here.")
+    donor = _routine_donor(data)
 
     if dur is None:
         dur = round(2.0 * clip_duration_frames(data, clip_name))     # 2x length = natural speed
@@ -200,12 +243,16 @@ def build_routine_section(data: bytes, routine_tag: str, clip_name: str,
                 "transIn": trans_in, "transOut": trans_out, "size": chain["size"]}
         return section, info
 
-    clone = bytearray(data[donor.off: donor.off + donor.size])
+    clone = bytearray(_donor_bytes(data, donor))
     cp = donor.cmd_pos
 
     clone[0:4] = _name4(routine_tag)
     clone[cp + 8: cp + 12] = _clip_ref(clip_name)
     struct.pack_into("<H", clone, cp + 6, dur)
+    if donor.blob is not None:
+        # As retail single-clip routines do: the routine waits out its play.
+        struct.pack_into("<H", clone, cp + 4, dur)
+        struct.pack_into("<I", clone, 0x2C, dur)
     if donor.entry_len >= 32:            # 0x05 SkeletonAnimation: transIn +24 / transOut +28 / maxLoops +30
         struct.pack_into("<H", clone, cp + 24, trans_in)
         struct.pack_into("<H", clone, cp + 28, trans_out)
@@ -269,18 +316,14 @@ def build_chain_routine_section(data: bytes, routine_tag: str,
     The new entries change sec2's length, so the header's sec1/sec2/sec3 offsets past the
     splice shift by the growth (negative when a run of plays becomes fewer), ``totalDelay`` (``+0x1C``) is restamped to the sum of the sec2
     delays (the retail invariant — every multi-clip routine surveyed sums exactly), and
-    the section is re-padded to the 16-byte size granularity."""
-    donor = find_clean_donor(data)
-    if donor is None:
-        raise ValueError(
-            "No clean single-clip routine to clone in this DAT — it has only complex "
-            "routines (sub-routines / sounds / vfx). Cloning those would drag their "
-            "extra commands along, so schedule creation is refused here.")
+    the section is re-padded to the 16-byte size granularity. A model with no routine to
+    clone gets one built from scratch (:func:`scratch_routine`), ``info["donor"]`` None."""
+    donor = _routine_donor(data)
     if donor.entry_len < 32:
         raise ValueError(f"donor {donor.tag!r}'s play command is too short to carry "
                          f"blend/loop fields ({donor.entry_len} bytes).")
 
-    clone = bytearray(data[donor.off: donor.off + donor.size])
+    clone = bytearray(_donor_bytes(data, donor))
     cp, el = donor.cmd_pos, donor.entry_len
     tp = donor.template_pos if donor.template_pos is not None else cp
     template = bytes(clone[tp: tp + el])
@@ -322,15 +365,28 @@ def build_chain_routine_section(data: bytes, routine_tag: str,
 
 def _splice_routine(data: bytes, tag: str, section: bytes) -> Tuple[bytes, str]:
     """Replace the existing routine named ``tag``, else insert after the donor (so the
-    new routine shares its directory scope and clip refs resolve the same way)."""
+    new routine shares its directory scope and clip refs resolve the same way). A routine
+    built from scratch goes after the model's last routine, where retail keeps them, or
+    before its first clip when it has none (the clips' own directory)."""
     from xi.event.xi_event import _scene_sections
-    existing = next(((off, size) for off, t, tc, size in _scene_sections(data)
+    sections = _scene_sections(data)
+    existing = next(((off, size) for off, t, tc, size in sections
                      if tc == ROUTINE_TYPE and t == tag), None)
     if existing is not None:
         off, size = existing
         return data[:off] + section + data[off + size:], "replaced"
     donor = find_clean_donor(data)
-    pos = donor.off + donor.size
+    if donor is not None:
+        pos = donor.off + donor.size
+    else:
+        routines = [(off, size) for off, _t, tc, size in sections if tc == ROUTINE_TYPE]
+        clips = [off for off, _t, tc, _s in sections if tc == SECTION_TYPE_SKELETON_ANIMATION]
+        if routines:
+            pos = routines[-1][0] + routines[-1][1]
+        elif clips:
+            pos = clips[0]
+        else:
+            raise ValueError("the DAT has no routines and no clips: it isn't a model DAT")
     return data[:pos] + section + data[pos:], "inserted"
 
 
@@ -373,7 +429,7 @@ def create_schedule(dat_path: Path, routine_tag: str, steps: List[ScheduleStep],
     info.update(action=action, out_path=str(target))
 
     echo(f"{'Replaced' if action == 'replaced' else 'Created'} schedule {tag!r} — "
-         f"{len(resolved)} clip chain (cloned from {info['donor']!r}):")
+         f"{len(resolved)} clip chain ({_origin(info)}):")
     _echo_chain(resolved, echo)
     echo(f"Shows in the cutscene author's Anim dropdown as {tag!r} (hard-refresh the "
          f"editor). The editor's 3D preview shows the first clip only — the full chain "
@@ -406,7 +462,7 @@ def add_schedule(dat_path: Path, clip_name: str, routine_tag: Optional[str] = No
     echo(f"{'Replaced' if info['action'] == 'replaced' else 'Created'} schedule: {tag!r} "
          f"— plays clip {clip_name!r} (ref {info['ref']!r}), "
          f"{_fmt_loops(info['maxLoops'])}, dur {info['dur']}, "
-         f"blend in/out {info['transIn']}/{info['transOut']}f (cloned from {info['donor']!r})")
+         f"blend in/out {info['transIn']}/{info['transOut']}f ({_origin(info)})")
     echo(f"Shows in the cutscene author's Anim dropdown as {tag!r} (hard-refresh the editor).")
     return info
 

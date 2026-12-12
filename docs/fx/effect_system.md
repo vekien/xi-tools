@@ -188,6 +188,10 @@ time `0x7C/0x7D`, weather `0x7E`, depth-of-field `0x82/0x83` …) are tabulated 
 0x18  u32 sec3Offset   (+ sectionStart)   sec3 = on-complete (looping)
 0x1C  u32 totalDelay
 ```
+(Offsets from the end of the 16-byte section header.) A routine that only plays one clip is
+always the same 160 bytes in retail (195 measured): sec1/sec2/sec3 at section offsets
+`0x40`/`0x50`/`0x90`, a start marker, one 40-byte `0x05` play and an end marker; the table is
+in [../anim/schedule.md](../anim/schedule.md#a-model-with-no-routine-to-clone-built-from-scratch).
 
 ### Command stream (each entry)
 ```
