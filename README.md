@@ -224,7 +224,7 @@ Reads the zone's collision (including your edits) and writes
 | Flag | Default | Effect |
 |------|--------:|--------|
 | `--output PATH` | `exports/zone/<rom>/<stem>.nav` | Output path |
-| `--agent-radius` | `0.3` | Agent radius in yalms (`0.3` = stock mob; ~`0.7` player-style) |
+| `--agent-radius` | `0.3` | Agent radius in yalms (`0.3` = stock mob; `0.5` = player contact radius) |
 | `--agent-max-climb` | `0.5` | Max step/climb height |
 | `--cell-size` | `0.40` | Recast voxel cell size |
 | `--tile-size` | `256` | Tile size in cells |

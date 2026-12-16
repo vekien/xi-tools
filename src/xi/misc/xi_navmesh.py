@@ -58,7 +58,8 @@ FFXI_RECAST_PARAMS_MOB = {
 FFXI_RECAST_PARAMS_PLAYER = {
     **FFXI_RECAST_PARAMS_MOB,
     "m_tileSize":      64,
-    "m_agentRadius":   0.7,
+    "m_cellSize":      0.25,  # so the 0.5 radius erodes exactly 0.5 (Recast rounds it up to whole cells)
+    "m_agentRadius":   0.5,   # the client's own movement contact radius (on foot and mounted)
     "m_agentMaxClimb": 0.5,
 }
 

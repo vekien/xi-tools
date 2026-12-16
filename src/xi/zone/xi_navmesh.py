@@ -354,9 +354,10 @@ def navmesh_triangles(path: Path) -> list:
 @_click.option("--output", type=_click.Path(path_type=Path), default=None,
                help="Output .nav path (default: exports/zone/<rom>/<stem>.nav)")
 @_click.option("--agent-radius", type=float, default=0.3, show_default=True,
-               help="Recast agent radius in yalms (0.3 = stock mob profile; ~0.7 for player movement)")
+               help="Recast agent radius in yalms (0.3 = stock mob profile; 0.5 = the client's own player contact radius). "
+                    "Recast rounds it up to whole cells: 0.5 at cell 0.4 erodes 0.8, use --cell-size 0.25 for exactly 0.5")
 @_click.option("--agent-max-climb", type=float, default=0.5, show_default=True,
-               help="Max step/climb height the agent can traverse")
+               help="Max step/climb height the agent can traverse (rounded down to 0.2 cells: 0.5 climbs 0.4)")
 @_click.option("--cell-size", type=float, default=0.40, show_default=True, help="Recast voxel cell size")
 @_click.option("--tile-size", type=float, default=256.0, show_default=True, help="Tile size in cells")
 @_click.option("--floors-only", type=float, default=0.0, show_default=True, metavar="NY",

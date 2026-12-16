@@ -67,13 +67,15 @@ Decodes the zone's `0x1C` collision, converts it to Detour space, and writes
 | Flag | Default | Effect |
 |------|--------:|--------|
 | `--output PATH` | `exports/zone/<rom>/<stem>.nav` | Where to write the `.nav` |
-| `--agent-radius` | `0.3` | Recast agent radius in yalms. `0.3` = stock mob profile; ~`0.7` for player-movement-style meshes |
+| `--agent-radius` | `0.3` | Recast agent radius in yalms. `0.3` = stock mob profile; `0.5` = the client's own player contact radius (on foot and mounted) |
 | `--agent-max-climb` | `0.5` | Max step/climb height the agent can traverse |
 | `--cell-size` | `0.40` | Recast voxel cell size |
 | `--tile-size` | `256` | Tile size in cells (tile world size = `cell-size × tile-size` = 102.4) |
 
 The defaults match the stock server navmeshes (cell 0.4, agent radius 0.3, tile
 256 → `tileWidth` 102.4, `maxTiles` 64, `maxPolys` 65536).
+
+Recast works in whole cells: the radius is rounded **up** to cells (`0.3` at cell 0.4 erodes 0.4, `0.5` erodes 0.8) and the climb **down** to cell heights (`0.5` climbs 0.4). For a player-movement mesh use `--agent-radius 0.5 --cell-size 0.25`. Kuftal Tunnel at the stock cell 0.4 splits into two large pieces at small rock steps; at cell 0.25 with radius 0.5 it is one connected mesh. Ramps up to 46° are kept by the stock slope, and Recast's floor check needs no change: every flat collision triangle's winding agrees with its stored normal, so the ones it drops are ceilings.
 
 ### Coordinate frame
 
