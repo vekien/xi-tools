@@ -6,6 +6,7 @@ Supports:
   placements.modify  — patch TRS of an existing placement in-place
   placements.add     — duplicate an existing placement (same mesh_id) at a new TRS
   placements.delete  — blank the mesh_id so the engine skips the object
+  placements.clear-collision — keep the object, remove its own collision (or the "patches" listed)
   vfx.modify         — patch position (and optionally scale) of a 0x05 generator
   vfx.remove         — splice out a 0x05 generator section entirely
   vfx.add            — duplicate an existing 0x05 generator with a new name + position
@@ -21,8 +22,10 @@ JSON format (as exported by web/leveleditor via Changes > Export JSON):
        "pos": [x,y,z], "rot": [rx,ry,rz], "scale": [sx,sy,sz]},
       {"op": "add", "name": "block03",
        "pos": [x,y,z], "rot": [rx,ry,rz], "scale": [sx,sy,sz]},
-      {"op": "delete", "name": "hasi"}
-    ],
+      {"op": "delete", "name": "hasi"},
+      {"op": "clear-collision", "name": "hasi", "index": 12}   // "index" picks one copy of a
+    ],                                                        // shared mesh (modify/delete too)
+    "clearCollision": true,           // drop ALL the zone's own collision first
     "vfx": [
       {"op": "modify", "id": "seap", "pos": [x,y,z]},
       {"op": "remove", "id": "seap"},
@@ -687,6 +690,27 @@ def _apply_placements(data: bytearray, changes: list, table1: bytes, table2: byt
     # ORDINARY static object, never a part of an animated group (BlockID@0x34 != 0). Record 0
     # of the mog houses is a door half carrying '_720' — cloning it made every copy a door
     # part, and the client draws at most four parts per group (see clear_block_id).
+    # Collision that belongs to a placed object: {index: (old matrix, new matrix)} for the ones
+    # moved here, and the indices whose collision is to go while the object stays.
+    collision_moves: dict[int, tuple] = {}
+    collision_removals: set[int] = set()
+    patch_removals: dict[int, list] = {}
+
+    def _find_instance(ch, name, first):
+        """The placement an op means. A mesh name is shared by many copies, so go by the DAT
+        index when the op has one, then by where the copy stood, then take the first."""
+        want = ch.get("index")
+        if want is not None and 0 <= want < node_count and _read_name(data, zonedef.data_start, want) == name:
+            return want
+        pos = (ch.get("from") or {}).get("pos") or (ch.get("pos") if ch.get("op") != "modify" else None)
+        copies = delete_queues.get(name) or [first]
+        if not pos or len(copies) < 2:
+            return first
+        def _d2(i):
+            q = struct.unpack_from("<3f", data, zonedef.data_start + 0x20 + i * zd.record_size + 0x10)
+            return sum((a - b) ** 2 for a, b in zip(q, pos))
+        return min(copies, key=_d2)
+
     static_template = next((i for i in range(node_count)
                             if _read_name(data, zonedef.data_start, i)
                             and record_block_id(data, i, zonedef.data_start, zd.record_size) == 0), 0)
@@ -737,13 +761,15 @@ def _apply_placements(data: bytearray, changes: list, table1: bytes, table2: byt
             continue
 
         if op == "modify":
-            # Prefer the exact DAT-local index when the editor supplies one (building-interior
-            # objects, and any shared-name instance) — name_to_index only yields the FIRST match,
-            # which would move the wrong copy. Falls back to name-first-occurrence when absent.
-            want_idx = ch.get("index")
-            if want_idx is not None and 0 <= want_idx < node_count:
-                idx = want_idx
+            # name_to_index only yields the FIRST copy of a shared mesh name, which would move
+            # the wrong one.
+            idx = _find_instance(ch, name, idx)
             rec = zonedef.data_start + 0x20 + idx * zd.record_size
+            was = struct.unpack_from("<9f", data, rec + 0x10)
+            now = (*ch["pos"], *ch["rot"], *ch["scale"])
+            if any(abs(a - b) > 1e-4 for a, b in zip(was, now)):
+                first_was = collision_moves.get(idx, (trs_matrix(was[:3], was[3:6], was[6:9]),))[0]
+                collision_moves[idx] = (first_was, trs_matrix(ch["pos"], ch["rot"], ch["scale"]))
             data[rec:rec + 0x10] = name.encode("ascii", "replace")[:0x10].ljust(0x10, b" ")
             struct.pack_into("<3f", data, rec + 0x10, *ch["pos"])
             struct.pack_into("<3f", data, rec + 0x1C, *ch["rot"])
@@ -782,7 +808,8 @@ def _apply_placements(data: bytearray, changes: list, table1: bytes, table2: byt
                 # blank/remove + a newly-appended object crashes the client on camera
                 # collision. Hiding keeps every object fully registered (known-good
                 # append-only state). See hide_placement().
-                hide_placement(data, zonedef.data_start, pick, zd.header_offsets.get("collision", 0))
+                hide_placement(data, zonedef.data_start, pick, zd.header_offsets.get("collision", 0),
+                               record_size=zd.record_size)
                 # …and the generator that draws a bound object, or it keeps spinning in place.
                 _silence_bound_generator(data, record_block_id(data, pick, zonedef.data_start, zd.record_size))
                 # NOTE: do NOT de-leaf the hidden object here. The leaf-repair experiment
@@ -794,6 +821,13 @@ def _apply_placements(data: bytearray, changes: list, table1: bytes, table2: byt
             else:
                 click.echo(f"[placement] '{name}' — all instances already deleted, skipped", err=True)
                 skipped += 1
+        elif op == "clear-collision":
+            # The object stays; its own collision goes, or only the patches named.
+            idx = _find_instance(ch, name, idx)
+            if ch.get("patches"):
+                patch_removals.setdefault(idx, []).extend(ch["patches"])
+            else:
+                collision_removals.add(idx)
         elif op == "add":
             # Duplicate the existing record `idx` (same mesh_id + flags) at a new TRS.
             adds.append((idx, tuple(ch["pos"]),
@@ -813,8 +847,20 @@ def _apply_placements(data: bytearray, changes: list, table1: bytes, table2: byt
     # section, so they ride the same extract/re-encrypt window.
     authored_tris = _authored_collision_tris(collisions)
     collision_tris = 0
-    if modified_positions or adds or authored_tris:
+    collision_moved = collision_removed = patches_removed = 0
+    if modified_positions or adds or authored_tris or collision_removals or patch_removals:
         sec = bytearray(data[zonedef.start:zonedef.start + zonedef.size])
+        if collision_removals:
+            from xi.zone.xi_collision import remove_object_collision
+            sec, pairs = remove_object_collision(sec, collision_removals)
+            collision_removed = len(collision_removals) if pairs else 0
+        if patch_removals:
+            from xi.zone.xi_collision import remove_collision_patches
+            sec, patches_removed = remove_collision_patches(sec, patch_removals)
+        if collision_moves:
+            from xi.zone.xi_collision import move_object_collision
+            sec, collision_moved = move_object_collision(sec, collision_moves)
+            _dbg(f"collision of {collision_moved} moved object(s) went with them")
         if modified_positions:
             sec = assign_placements_to_nearest_leaf(sec, modified_positions)
             zd2 = parse_zonedef(sec, 0x10, 0, len(sec))
@@ -898,6 +944,8 @@ def _apply_placements(data: bytearray, changes: list, table1: bytes, table2: byt
     else:
         reencrypt_zone_objects(data, zonedef.data_start, zonedef.start, zonedef.size, table1)
     return {"modified": modified, "deleted": deleted, "added": added, "skipped": skipped,
+            "collision_moved": collision_moved, "collision_removed": collision_removed,
+            "collision_patches_removed": patches_removed,
             "collision_tris": collision_tris, "unplaced_mesh_deletes": unplaced_mesh_deletes,
             "anim_added": len(anim_ids), "animIds": anim_ids}
 
@@ -1699,6 +1747,13 @@ def apply_changes_data(dat_path: Path, changes: dict, debug: bool = False, use_h
     else:
         out_path = editable_dat(dat_path, fresh=False)
 
+    # The change-set's own "no baked collision" (editor: Reset Baked Collision). Before anything
+    # is added, so the collision this change-set authors is what the zone ends up with.
+    baked_removed = None
+    if changes.get("clearCollision"):
+        from xi.zone.xi_collision import clear_zone_collision
+        _out, baked_removed = clear_zone_collision(out_path if use_hd else dat_path)
+
     # GLB adds: inject each NEW mesh once, then place every instance of it. Adds are grouped
     # by xiId (the editor's stable per-import identity): the FIRST glb-add in a group injects
     # the mesh + its first placement, and the backend OWNS the resulting 16-byte name. That
@@ -1781,6 +1836,8 @@ def apply_changes_data(dat_path: Path, changes: dict, debug: bool = False, use_h
     data = bytearray(strip_tags(data))
 
     results = {}
+    if baked_removed is not None:
+        results["bakedCollision"] = {"removed": baked_removed}
     plc_changes_in = changes.get("placements", [])
     vfx_changes = changes.get("vfx", [])
     # Snapshot mesh references before any edits so we can later remove only the
@@ -2032,6 +2089,10 @@ def apply_changes_cmd(changes_json, dat_path, dry_run, reset, pivot, debug):
         if "placements" in results:
             r = results["placements"]
             click.echo(f"Placements: {r['modified']} modified, {r['added']} added, {r['deleted']} deleted, {r['skipped']} skipped")
+            if r.get("collision_moved") or r.get("collision_removed") or r.get("collision_patches_removed"):
+                click.echo(f"Object collision: {r.get('collision_moved', 0)} moved, "
+                           f"{r.get('collision_removed', 0)} removed, "
+                           f"{r.get('collision_patches_removed', 0)} single patches removed")
             if r.get("meshes_removed") or r.get("textures_removed"):
                 click.echo(f"Removed sections: {r.get('meshes_removed', 0)} mesh, "
                            f"{r.get('textures_removed', 0)} texture (orphaned by delete)")

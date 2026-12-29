@@ -832,6 +832,12 @@ def replace_zone_collision(dat_path: Path, tris: List[AuthoredTri],
     return Path(target), n_removed, len(tris)
 
 
+def _grid_size(sec, ds: int = 0x10) -> Tuple[int, int]:
+    """(columns, rows) of the collision grid."""
+    zbx, zbz, bw, bl = sec[ds + 0xC], sec[ds + 0xD], sec[ds + 0xE], sec[ds + 0xF]
+    return zbx * ((bw // 4) or 1), zbz * ((bl // 4) or 1)
+
+
 def _cell_of(x: float, z: float, blocks) -> Tuple[int, int]:
     zbx, zbz, bw, bl = blocks
     sbx, sbz = (bw // 4) or 1, (bl // 4) or 1
@@ -840,6 +846,55 @@ def _cell_of(x: float, z: float, blocks) -> Tuple[int, int]:
     xi = int((x + bw * zbx / 2) / cell_w)
     zi = int((z + bl * zbz / 2) / cell_l)
     return xi, zi
+
+
+def _splice_collision(sec: bytearray, raw: RawCollision) -> bytearray:
+    """Write an edited RawCollision back into its *decrypted* 0x1C section (data_start =
+    0x10) and return the new section, padded and with its size words refreshed (ready to
+    re-encrypt)."""
+    ds = 0x10
+    region = serialize_collision_raw(raw)
+    new = bytearray(sec[:ds + raw.coll_rel]) + region
+
+    # Resizing the collision block pushes the grid map (and anything after it) DOWN by
+    # `delta`. import_object appends a CHANGED space-tree leaf's object-index list at the
+    # section END — i.e. inside that shifted region — so a leaf added BEFORE collision was
+    # baked keeps an idx_ref pointing at the list's OLD offset. Left stale, the leaf reads
+    # garbage members and the engine wrongly frustum-culls it AND its leaf-mates (the
+    # "imported object + its neighbours blink when you walk away" bug). Bump every
+    # space-tree/placement/culling offset (stored BEFORE the collision block) that points
+    # into the shifted region by `delta`. Collision-internal offsets are recomputed by
+    # serialize_collision_raw, so skip those. No-op for zones with nothing after the map.
+    old_map_off = _u32(sec, ds + raw.coll_rel + 0x10)
+    new_map_off = _u32(new, ds + raw.coll_rel + 0x10)
+    delta = new_map_off - old_map_off
+    if delta:
+        from xi.zone.xi_zonedef import parse_zonedef
+        cb_abs = ds + raw.coll_rel
+        # Only bump values that could actually BE offsets. ds+0x18 is a genuine
+        # offset field -- the client reads it as `slot[0x19] = ds + [ds+0x18]`, a
+        # 256-entry x 0x4c resource table (FFXiMain 10178001..10178014) -- but old
+        # pre-production zones carry garbage there (rom/0/33: 0x405FB76B, rom/0/41:
+        # 0x428F4658; rom/0/28 and retail hold sane offsets). The client ignores it
+        # on those zones because the table is gated on the format version byte at
+        # ds+0x03 being >= 0x12, and they are version 5-8. Relocating a garbage
+        # value is meaningless and only makes it harder to recognise, so bound the
+        # test: a real offset is always inside the section payload.
+        payload_limit = len(sec) - ds
+        for fpos in parse_zonedef(sec, ds, 0, len(sec)).offset_fields:
+            if fpos >= cb_abs:
+                continue
+            val = _u32(new, fpos)
+            if old_map_off <= val < payload_limit:
+                _pack32(new, fpos, val + delta)
+
+    total = len(new)
+    padded = (total + 15) & ~15
+    new += bytearray(padded - total)
+    meta = _u32(new, ds)
+    _pack32(new, ds, (meta & 0xFF000000) | ((padded - ds - 8) & 0x00FFFFFF))
+    _pack32(new, 4, encode_section_meta(padded, SECTION_TYPE_ZONE_DEF, what="0x1C ZoneDef section"))
+    return new
 
 
 def add_collision(sec: bytearray, tris: Sequence[AuthoredTri],
@@ -1003,48 +1058,7 @@ def add_collision(sec: bytearray, tris: Sequence[AuthoredTri],
                 if cell < len(raw.map_u32):
                     raw.map_u32[cell] = g.old_rel
 
-    region = serialize_collision_raw(raw)
-    new = bytearray(sec[:ds + raw.coll_rel]) + region
-
-    # Growing the collision block pushes the grid map (and anything after it) DOWN by
-    # `delta`. import_object appends a CHANGED space-tree leaf's object-index list at the
-    # section END — i.e. inside that shifted region — so a leaf added BEFORE collision was
-    # baked keeps an idx_ref pointing at the list's OLD offset. Left stale, the leaf reads
-    # garbage members and the engine wrongly frustum-culls it AND its leaf-mates (the
-    # "imported object + its neighbours blink when you walk away" bug). Bump every
-    # space-tree/placement/culling offset (stored BEFORE the collision block) that points
-    # into the shifted region by `delta`. Collision-internal offsets are recomputed by
-    # serialize_collision_raw, so skip those. No-op for zones with nothing after the map.
-    old_map_off = _u32(sec, ds + raw.coll_rel + 0x10)
-    new_map_off = _u32(new, ds + raw.coll_rel + 0x10)
-    delta = new_map_off - old_map_off
-    if delta:
-        from xi.zone.xi_zonedef import parse_zonedef
-        cb_abs = ds + raw.coll_rel
-        # Only bump values that could actually BE offsets. ds+0x18 is a genuine
-        # offset field -- the client reads it as `slot[0x19] = ds + [ds+0x18]`, a
-        # 256-entry x 0x4c resource table (FFXiMain 10178001..10178014) -- but old
-        # pre-production zones carry garbage there (rom/0/33: 0x405FB76B, rom/0/41:
-        # 0x428F4658; rom/0/28 and retail hold sane offsets). The client ignores it
-        # on those zones because the table is gated on the format version byte at
-        # ds+0x03 being >= 0x12, and they are version 5-8. Relocating a garbage
-        # value is meaningless and only makes it harder to recognise, so bound the
-        # test: a real offset is always inside the section payload.
-        payload_limit = len(sec) - ds
-        for fpos in parse_zonedef(sec, ds, 0, len(sec)).offset_fields:
-            if fpos >= cb_abs:
-                continue
-            val = _u32(new, fpos)
-            if old_map_off <= val < payload_limit:
-                _pack32(new, fpos, val + delta)
-
-    total = len(new)
-    padded = (total + 15) & ~15
-    new += bytearray(padded - total)
-    meta = _u32(new, ds)
-    _pack32(new, ds, (meta & 0xFF000000) | ((padded - ds - 8) & 0x00FFFFFF))
-    _pack32(new, 4, encode_section_meta(padded, SECTION_TYPE_ZONE_DEF, what="0x1C ZoneDef section"))
-    return new
+    return _splice_collision(sec, raw)
 
 
 def clear_collision(sec: bytearray) -> bytearray:
@@ -1055,7 +1069,7 @@ def clear_collision(sec: bytearray) -> bytearray:
     raw = parse_collision_raw(sec, ds, len(sec) - ds)
     if raw is None:
         return bytearray(sec)
-    n_map = len(raw.map_u32)
+    n_cells = min(_grid_size(sec, ds)[0] * _grid_size(sec, ds)[1], len(raw.map_u32))
     # PRESERVE the per-object collision TRANSFORMS (the cull-volume records the engine's
     # culler reads for EVERY placement). Wiping them (the old `transforms=bytearray()`)
     # leaves the 2149 surviving placements pointing at a 0-length transform array -> the
@@ -1099,18 +1113,12 @@ def clear_collision(sec: bytearray) -> bytearray:
         transforms=kept_transforms,
         transforms_old_off=raw.transforms_old_off,
         groups=[],
-        map_u32=[0] * n_map,
-        tail=b"",
+        # Only the grid's own cells are emptied. Space-tree leaf lists that an earlier edit
+        # appended to the section sit right after the grid and must survive.
+        map_u32=[0] * n_cells + raw.map_u32[n_cells:],
+        tail=raw.tail,
     )
-    region = serialize_collision_raw(empty_raw)
-    new = bytearray(sec[:ds + raw.coll_rel]) + region
-    total = len(new)
-    padded = (total + 15) & ~15
-    new += bytearray(padded - total)
-    meta = _u32(new, ds)
-    _pack32(new, ds, (meta & 0xFF000000) | ((padded - ds - 8) & 0x00FFFFFF))
-    _pack32(new, 4, encode_section_meta(padded, SECTION_TYPE_ZONE_DEF, what="0x1C ZoneDef section"))
-    return new
+    return _splice_collision(sec, empty_raw)
 
 
 def clear_zone_collision(dat_path: Path) -> Tuple[Path, int]:
@@ -1139,6 +1147,174 @@ def clear_zone_collision(dat_path: Path) -> Tuple[Path, int]:
     return Path(target), n_removed
 
 
+def _drop_pairs(raw: RawCollision, drop) -> int:
+    """Take every (transform, mesh) pair that ``drop`` says yes to out of the grid groups. Groups left empty go, and their cells become 0: a native zero-pair group does
+    not exist and the client crashes reading one, while 0 is the native "no collision
+    here". Returns the number of pairs removed."""
+    removed = 0
+    emptied = set()
+    for g in raw.groups:
+        kept = [p for p in g.pairs if not drop(p)]
+        if len(kept) != len(g.pairs):
+            removed += len(g.pairs) - len(kept)
+            g.pairs = kept
+            g.count_flags = (g.count_flags & ~0x7FF) | (len(kept) & 0x7FF)
+            if not kept:
+                emptied.add(g.old_rel)
+    if emptied:
+        raw.groups = [g for g in raw.groups if g.old_rel not in emptied]
+        raw.map_u32 = [0 if off in emptied else off for off in raw.map_u32]
+    return removed
+
+
+def _mat_mul(a, b) -> List[float]:
+    """a * b for two column-major 4x4 matrices."""
+    return [sum(a[k * 4 + r] * b[c * 4 + k] for k in range(4)) for c in range(4) for r in range(4)]
+
+
+def _tri_cells(tri, blocks, cols: int, rows: int, margin: float = 0.05) -> set:
+    """Grid cells (as ``row * cols + column``) a world-space triangle touches, seen from
+    above. ``margin`` widens each cell a little: retail lists a triangle that only grazes
+    a cell's edge in that cell too."""
+    zbx, zbz, bw, bl = blocks
+    cw, cl = bw / ((bw // 4) or 1), bl / ((bl // 4) or 1)
+    pts = [(v[0], v[2]) for v in tri]
+    xs, zs = [p[0] for p in pts], [p[1] for p in pts]
+    x0, z0 = _cell_of(min(xs) - margin, min(zs) - margin, blocks)
+    x1, z1 = _cell_of(max(xs) + margin, max(zs) + margin, blocks)
+    axes = []
+    for k in range(3):
+        (ax, az), (bx, bz) = pts[k], pts[(k + 1) % 3]
+        nx, nz = az - bz, bx - ax
+        if nx or nz:
+            d = [nx * px + nz * pz for px, pz in pts]
+            axes.append((nx, nz, min(d), max(d)))
+    out = set()
+    hx, hz = cw / 2 + margin, cl / 2 + margin
+    for zi in range(max(z0, 0), min(z1, rows - 1) + 1):
+        cz = (zi + 0.5) * cl - bl * zbz / 2
+        for xi in range(max(x0, 0), min(x1, cols - 1) + 1):
+            cx = (xi + 0.5) * cw - bw * zbx / 2
+            for nx, nz, lo, hi in axes:
+                c, r = nx * cx + nz * cz, abs(nx) * hx + abs(nz) * hz
+                if c + r < lo or c - r > hi:
+                    break
+            else:
+                out.add(zi * cols + xi)
+    return out
+
+
+# How far from a triangle a query may stand and still need it (yalms): more than a character's
+# own width.
+_QUERY_REACH = 1.0
+
+
+def _cells_for_mesh(mesh: RawMesh, pts, blocks, cols: int, rows: int) -> List[int]:
+    """The grid cells to list a collision mesh in, its vertices standing at ``pts`` in the
+    world. The client reads the cell a query is in and the ones around it, and retail relies
+    on that: each mesh is a patch of about one cell, listed in exactly ONE cell, never more
+    than one away from any cell its triangles touch. So list it in as few cells as keep every
+    cell it can be needed from within one of a listed one."""
+    need = set()
+    for a, b, c, _n in mesh.tris:
+        need |= _tri_cells((pts[a & 0x7FFF], pts[b & 0x3FFF], pts[c & 0x3FFF]), blocks, cols, rows, _QUERY_REACH)
+    out: List[int] = []
+    while need:
+        zs, xs = [c // cols for c in need], [c % cols for c in need]
+        mz, mx = (min(zs) + max(zs)) / 2, (min(xs) + max(xs)) / 2
+        reach: Dict[int, int] = {}
+        for c in need:
+            for dz in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    z, x = c // cols + dz, c % cols + dx
+                    if 0 <= z < rows and 0 <= x < cols:
+                        reach[z * cols + x] = reach.get(z * cols + x, 0) + 1
+        best = min(reach, key=lambda c: (-reach[c], abs(c // cols - mz) + abs(c % cols - mx), c))
+        out.append(best)
+        need = {c for c in need if abs(c // cols - best // cols) > 1 or abs(c % cols - best % cols) > 1}
+    return out
+
+
+def move_object_collision(sec: bytearray, moves) -> Tuple[bytearray, int]:
+    """Take the collision of placed objects along when they are moved, rotated or scaled,
+    in a *decrypted* 0x1C section (data_start = 0x10). ``moves``: {object index: (old
+    placement matrix, new placement matrix)}, both as ``trs_matrix`` gives them. Returns
+    (new decrypted section, objects whose collision moved).
+
+    The matrix alone isn't enough: the client finds triangles through the XZ grid, so an
+    object's (transform, mesh) pairs also leave the cells they were in and are listed in
+    the ones they now touch. The change is applied RELATIVE to the stored matrix, because
+    many retail objects have their rotation and scale baked into the collision mesh and
+    store only a translation. Objects without collision of their own are left alone."""
+    from xi.zone.xi_zonedef import _invert_affine, _normalized_rot3x3
+    ds = 0x10
+    raw = parse_collision_raw(sec, ds, len(sec) - ds) if moves else None
+    if raw is None:
+        return bytearray(sec), 0
+    blocks = (sec[ds + 0xC], sec[ds + 0xD], sec[ds + 0xE], sec[ds + 0xF])
+    cols, rows = _grid_size(sec, ds)
+    meshes = {m.old_rel: m for m in raw.meshes}
+
+    owned: Dict[int, List[int]] = {}                # object index -> its mesh offsets
+    for g in raw.groups:
+        for tf, mesh_rel in g.pairs:
+            i = (tf - raw.transforms_old_off) // 0xC0
+            if i in moves and mesh_rel not in owned.setdefault(i, []):
+                owned[i].append(mesh_rel)
+    new_tf: Dict[int, tuple] = {}
+    for i in owned:
+        old, new = moves[i]
+        det = (old[0] * (old[5] * old[10] - old[9] * old[6])
+               - old[4] * (old[1] * old[10] - old[9] * old[2])
+               + old[8] * (old[1] * old[6] - old[5] * old[2]))
+        cur = struct.unpack_from("<16f", raw.transforms, i * 0xC0)
+        # Flattened to nothing (no way back to its shape), or collision that doesn't stand
+        # where the object does (authored triangles, not the object's own).
+        if abs(det) < 1e-12 or max(abs(cur[k] - old[k]) for k in (12, 13, 14)) > 0.5:
+            continue
+        delta = _mat_mul(new, _invert_affine(old))
+        new_tf[i] = (cur, _mat_mul(delta, cur))
+    if not new_tf:
+        return bytearray(sec), 0
+
+    # Out of the old cells.
+    targets = {raw.transforms_old_off + i * 0xC0 for i in new_tf}
+    _drop_pairs(raw, lambda p: p[0] in targets)
+
+    # Into the new ones.
+    groups = {g.old_rel: g for g in raw.groups}
+    shared = {rel for rel, n in Counter(raw.map_u32[:cols * rows]).items() if rel and n > 1}
+    group_ctr = 0x60000000
+    for i, (cur, mat) in new_tf.items():
+        tf = raw.transforms_old_off + i * 0xC0
+        points = {rel: [_xform_point(mat, v) for v in meshes[rel].verts] for rel in owned[i]}
+        listed = [(cell, mesh_rel) for mesh_rel, pts in points.items()
+                  for cell in _cells_for_mesh(meshes[mesh_rel], pts, blocks, cols, rows)]
+        for cell, mesh_rel in listed:
+            rel = raw.map_u32[cell]
+            g = groups.get(rel)
+            if g is None or rel in shared:          # empty cell, or a group other cells use too
+                # count | column << 14 | row << 23, as every retail group has it
+                g = RawGroup(((cell % cols) << 14) | ((cell // cols) << 23), list(g.pairs) if g else [], group_ctr)
+                group_ctr += 1
+                raw.groups.append(g)
+                groups[g.old_rel] = g
+                raw.map_u32[cell] = g.old_rel
+            g.pairs.append((tf, mesh_rel))
+            g.count_flags = (g.count_flags & ~0x7FF) | len(g.pairs)
+        old_y = [_xform_point(cur, v)[1] for rel in owned[i] for v in meshes[rel].verts]
+        new_y = [p[1] for pts in points.values() for p in pts]
+        at = i * 0xC0
+        struct.pack_into("<16f", raw.transforms, at, *mat)
+        struct.pack_into("<16f", raw.transforms, at + 0x40, *_invert_affine(mat))
+        struct.pack_into("<9f", raw.transforms, at + 0x80, *_normalized_rot3x3(mat))
+        # The world-Y range the client culls the object by keeps the slack it had.
+        lo, hi = struct.unpack_from("<2f", raw.transforms, at + 0xB4)
+        struct.pack_into("<2f", raw.transforms, at + 0xB4,
+                         min(new_y) - max(min(old_y) - lo, 0.0), max(new_y) + max(hi - max(old_y), 0.0))
+    return _splice_collision(sec, raw), len(new_tf)
+
+
 def remove_object_collision(sec: bytearray, object_indices) -> Tuple[bytearray, int]:
     """Remove the per-object collision of one or more placed objects from a *decrypted*
     0x1C section (data_start = 0x10): drop every (transform, mesh) pair whose transform
@@ -1153,33 +1329,41 @@ def remove_object_collision(sec: bytearray, object_indices) -> Tuple[bytearray, 
     if raw is None:
         return bytearray(sec), 0
     targets = {raw.transforms_old_off + int(i) * 0xC0 for i in object_indices}
-    removed = 0
-    emptied = set()
-    for g in raw.groups:
-        kept = [p for p in g.pairs if p[0] not in targets]
-        if len(kept) != len(g.pairs):
-            removed += len(g.pairs) - len(kept)
-            g.pairs = kept
-            g.count_flags = (g.count_flags & ~0x7FF) | (len(kept) & 0x7FF)
-            if not kept:
-                emptied.add(g.old_rel)
+    removed = _drop_pairs(raw, lambda p: p[0] in targets)
     if not removed:
         return bytearray(sec), 0
-    # Drop groups left with zero pairs and point their grid cells at "empty" (0) — a
-    # native zero-pair group does not exist and the client crashes reading one. Cells
-    # holding map entry 0 = "no collision here" (the native empty-cell pattern).
-    if emptied:
-        raw.groups = [g for g in raw.groups if g.old_rel not in emptied]
-        raw.map_u32 = [0 if off in emptied else off for off in raw.map_u32]
-    region = serialize_collision_raw(raw)
-    new = bytearray(sec[:ds + raw.coll_rel]) + region
-    total = len(new)
-    padded = (total + 15) & ~15
-    new += bytearray(padded - total)
-    meta = _u32(new, ds)
-    _pack32(new, ds, (meta & 0xFF000000) | ((padded - ds - 8) & 0x00FFFFFF))
-    _pack32(new, 4, encode_section_meta(padded, SECTION_TYPE_ZONE_DEF, what="0x1C ZoneDef section"))
-    return new, removed
+    return _splice_collision(sec, raw), removed
+
+
+def patch_middle(mesh: RawMesh) -> Tuple[float, ...]:
+    """The middle of the bounding box of a collision mesh's triangles, in the mesh's own space
+    (the zone editor's decodeCollision works out the same)."""
+    pts = [mesh.verts[i] for a, b, c, _n in mesh.tris for i in (a & 0x7FFF, b & 0x3FFF, c & 0x3FFF)]
+    return tuple((min(axis) + max(axis)) / 2 for axis in zip(*pts))
+
+
+def remove_collision_patches(sec: bytearray, patches) -> Tuple[bytearray, int]:
+    """Remove single patches of placed objects' collision, in a *decrypted* 0x1C section.
+    ``patches``: {object index: [patch centre, ...]}. Retail cuts an object's collision into
+    one mesh per patch of about 4 yalms; a patch is named by its ``patch_middle``, which neither moving the object nor an earlier
+    edit of the DAT changes. Returns (new decrypted section, patches removed)."""
+    ds = 0x10
+    raw = parse_collision_raw(sec, ds, len(sec) - ds) if patches else None
+    if raw is None:
+        return bytearray(sec), 0
+    middles = {m.old_rel: patch_middle(m) for m in raw.meshes if m.tris}
+
+    def wanted(pair):
+        middle = middles.get(pair[1])
+        return middle is not None and any(
+            all(abs(a - b) < 0.02 for a, b in zip(middle, p))
+            for p in patches.get((pair[0] - raw.transforms_old_off) // 0xC0, ()))
+
+    gone = {p for g in raw.groups for p in g.pairs if wanted(p)}
+    if not gone:
+        return bytearray(sec), 0
+    _drop_pairs(raw, lambda p: p in gone)
+    return _splice_collision(sec, raw), len(gone)
 
 
 def remove_placement_collision(dat_path: Path, mesh_name: str) -> Tuple[Path, int, int]:

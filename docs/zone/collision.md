@@ -234,8 +234,38 @@ one of those walks through its blockers; re-bake it. Details under
 
 ---
 
+## Collision that belongs to placed objects
+
+Retail collision is stored per placed object: collision transform `N` is placement `N`'s, so a
+wall, a rock or a 40-yalm piece of ground each own their share, split into small meshes
+("patches", about 4 yalms across). A change-set given to `xi zone export` can edit it:
+
+| Change | What happens to the collision |
+|---|---|
+| `modify` | Goes with the object: moved, turned and scaled by the same amount |
+| `delete` | Goes with the object |
+| `{"op": "clear-collision", "name", "index"}` | The object stays, all of its collision goes |
+| the same, with `"patches": [[x, y, z], …]` | Only those patches go. A patch is named by the middle of its bounding box in the mesh's own space |
+| top-level `"clearCollision": true` | The zone's own collision goes. Collision authored in the same change-set stays |
+
+`index` is the placement's index in the DAT. A mesh name is shared by many copies, so always give
+it; without it the copy nearest to `pos` is taken.
+
+Invisible walls are placements of their own, with collision and no mesh. Hazhalm's `hw01` stands
+round each ledge at the same position as the ledge (`base_f01`), so deleting the ledge leaves the
+wall. `clear-collision` or `delete` on the wall itself removes it.
+
+---
+
 ## Technical notes
 
+- **Grid groups.** The word that starts a group is `count | column << 14 | row << 23`. It is
+  followed by `count` (transform, mesh) pairs and a zero.
+- **One cell per mesh.** Retail lists each mesh in one 4-yalm cell only, never more than one cell
+  from any cell its triangles touch, because the client looks one cell around the player.
+  `move_object_collision` lists a moved mesh again by the same rule.
+- **Stored transforms are often only a translation**, with the object's rotation and scale already in
+  the mesh. A move is therefore applied on top of the stored matrix, not written over it.
 - The collision block lives at `0x1C ds+0x08 = collisionMeshOffset` (0 on
   ship-interior zones = no collision).
 - Triangle records are 8 bytes: four packed `u16` (`rawP0/1/2, rawD`). Low

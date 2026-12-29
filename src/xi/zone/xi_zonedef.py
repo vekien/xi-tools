@@ -725,7 +725,8 @@ def _normalized_rot3x3(m16):
     return out
 
 
-def hide_placement(sec: bytearray, ds: int, index: int, coll_rel: int, far: float = -100000.0) -> None:
+def hide_placement(sec: bytearray, ds: int, index: int, coll_rel: int, far: float = -100000.0,
+                   record_size: int | None = None) -> None:
     """'Hide' an object instead of deleting it: translate it far below the world — both
     the placement record position AND its collision-transform world+inverse matrices —
     while leaving every registration structure (name, space-tree, culling tables,
@@ -735,8 +736,10 @@ def hide_placement(sec: bytearray, ds: int, index: int, coll_rel: int, far: floa
     the orphaned mesh) desyncs the retail client when a brand-NEW object is also appended
     to the zone — the moment the camera pulls in near the new object it crashes. The
     append-only state (every object still fully registered) is known-good, so we keep the
-    DAT in that state and simply relocate the unwanted object far out of view/reach."""
-    rec = ds + OBJ_ARRAY_START + index * parse_zonedef(sec, ds, 0, len(sec)).record_size
+    DAT in that state and simply relocate the unwanted object far out of view/reach.
+
+    Pass ``record_size`` when it is known: finding it parses the whole zone, 0.15 s an object."""
+    rec = ds + OBJ_ARRAY_START + index * (record_size or parse_zonedef(sec, ds, 0, len(sec)).record_size)
     px, py, pz = struct.unpack_from("<3f", sec, rec + 0x10)
     struct.pack_into("<3f", sec, rec + 0x10, px, py + far, pz)
     if coll_rel:
