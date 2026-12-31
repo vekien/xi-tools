@@ -85,6 +85,8 @@ the `0x07` scheduler that cutscenes use to drive character motion.
 | [anim/format.md](anim/format.md) | Binary format: skeleton sections, animation tracks, `0x07` emote-routine layout |
 | [anim/export.md](anim/export.md) | Exporting to glTF 2.0 — race auto-detection, texture embedding, bulk export |
 | [anim/import.md](anim/import.md) | Importing / replacing / layering tracks; `--static-base`, `--bones`, `--frames` |
+| [anim/custom-clips.md](anim/custom-clips.md) | Making a new monster clip from a script: posing, leg IK, carrying a real clip over to another model, two models in one scene, what makes it look right, the checks, writing the `0x2B` section; working scripts in `anim/examples/custom_clips/` |
+| [anim/monster-rigs.md](anim/monster-rigs.md) | Which bone is which on The Shadow Lord (`ROM/7/80`) and Ifrit (`ROM/97/68`), and finding the bones of another two-armed, two-legged model |
 | [anim/schedule.md](anim/schedule.md) | `0x07` scheduler routines — what they are and how to author them |
 | [anim/emotes.md](anim/emotes.md) | Emote & skeleton-less DATs: base skeleton, overlay slots, routine duration |
 | [anim/quickref.md](anim/quickref.md) | One-page cheatsheet of common export/import/layer commands |

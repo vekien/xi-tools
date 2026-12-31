@@ -203,7 +203,7 @@ Resolution order for any question about a command:
 | Command group | Package | Docs |
 |---|---|---|
 | `xi mesh` | `src/xi/entity/mesh/` | `docs/mesh/{export,import,format}.md` |
-| `xi anim` | `src/xi/entity/anim/` | `docs/anim/quickref.md` first, then `export/import/schedule/emotes/format.md`; weapon-skill animation numbers / banks: `docs/anim/weapon-skills.md` |
+| `xi anim` | `src/xi/entity/anim/` | `docs/anim/quickref.md` first, then `export/import/schedule/emotes/format.md`; weapon-skill animation numbers / banks: `docs/anim/weapon-skills.md`; a new monster clip made in Python (posing, IK, checks, bone maps): `docs/anim/custom-clips.md`, `docs/anim/monster-rigs.md` |
 | `xi entity`, `xi model` | `src/xi/entity/` | `docs/entity/`, `docs/model/{json,free}.md` |
 | `xi gear` | `src/xi/gear/` | `docs/gear/*.md` (whole-character export: `docs/gear/pose.md`), `docs/reference/model-file-ids.md` |
 | `xi mount` | `src/xi/mount/` | `docs/mounts/{README,mechanism,data}.md` |
