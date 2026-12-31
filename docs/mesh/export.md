@@ -52,9 +52,29 @@ FBX is **not** produced by default.
 - `--zero-coords` — with `--fbx`, the FBX's armature and mesh import at location 0,0,0 with
   no rotation: the orientation fix is baked into them instead of a rotated root. The
   skeleton root stays the origin. `--zero-cords` works too.
+- `--race NAME` — the race whose skeleton a weapon or armor DAT is rigged to, when it can't be
+  detected (see below). Ignored for a DAT with its own skeleton.
 - `--output <dir>` — override the output directory
 
 The FBX conversion shells out to Blender (`BLENDER_PATH` in `config.py`).
+
+### Weapons and armor
+
+A gear DAT holds the mesh but no skeleton (`0x29`): the game rigs it to the body skeleton of the
+race it was made for. The export finds that race and uses its skeleton, and says which:
+
+```bash
+xi mesh export ROM/93/114 --all-parts
+# Note: DAT has no skeleton; using the ElvaanFemale skeleton (ROM/42/4.DAT)
+```
+
+The race comes from the gear tables by the DAT's ROM path, else (custom gear, a loose file) from
+the race code in its `0x01` header names (`1hf_`, `00hm`, `hm_b`). When neither names one, pass
+`--race HumeMale` (or `HumeFemale`, `ElvaanMale`, `ElvaanFemale`, `TaruMale`, `TaruFemale`,
+`Mithra`, `Galka`). Use `--all-parts` for gear: its sections are body parts, not LODs.
+
+[`xi gear export`](../gear/export.md) does the same by race, slot and model id, and
+[`xi gear import`](../gear/import.md) is the way back in for either.
 
 ### Posing by animation (`--anim` / `--frame`)
 

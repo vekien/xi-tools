@@ -961,7 +961,8 @@ def export_dat(dat_path: Path, output_dir: Path, fbx: bool = True,
                weld: bool = True,
                split_tex: bool = False,
                write_schema: bool = False,
-               zero_coords: bool = False) -> List[Path]:
+               zero_coords: bool = False,
+               race: Optional[str] = None) -> List[Path]:
     from xi.xi_config import output_path_for
     base_path = output_path_for(dat_path).with_suffix(output_path_for(dat_path).suffix + ".base")
     if use_base and base_path.exists():
@@ -989,8 +990,19 @@ def export_dat(dat_path: Path, output_dir: Path, fbx: bool = True,
 
     # Gear (and other equipment) mesh DATs carry the skinned mesh but no skeleton
     # of their own — they are weighted against a separate race body skeleton. When
-    # a skeleton_dat is supplied, read the skeleton from there; the mesh's joint
-    # indices line up with that skeleton because that is how the game rigs gear.
+    # a skeleton_dat is supplied, read the skeleton from there, else from the race
+    # the DAT belongs to; the mesh's joint indices line up with that skeleton because
+    # that is how the game rigs gear.
+    if skeleton_dat is None and not any(s.type_code == SECTION_TYPE_SKELETON for s in sections):
+        from xi.gear.xi_core import detect_gear_race
+        from xi.gear.xi_export import race_skeleton_dat
+        race = race or detect_gear_race(dat_path, sections)
+        if race is None:
+            raise ValueError(
+                f"{dat_path.name} has no skeleton of its own, and nothing in it says which race "
+                "it belongs to. If it is a weapon or armor, pass --race (e.g. --race HumeMale).")
+        skeleton_dat = race_skeleton_dat(race)
+        _click.echo(f"Note: DAT has no skeleton; using the {race} skeleton ({rom_relative(skeleton_dat)})")
     if skeleton_dat is not None:
         skel_data = read_path_for(Path(skeleton_dat)).read_bytes()
         skel_sections = parse_sections(skel_data)
@@ -1182,9 +1194,13 @@ import click as _click  # noqa: E402 — avoid polluting module top
                     'repaint each side independently.')
 @_click.option('--zero-coords', '--zero-cords', 'zero_coords', is_flag=True, default=False,
                help='Every object in the FBX imports at location 0,0,0 with no rotation: the orientation fix is baked into the armature and mesh instead of a rotated root. The skeleton root stays the origin. Needs --fbx; the .glb is unchanged.')
+@_click.option('--race', default=None,
+               help='Race whose skeleton a weapon or armor DAT is rigged to (HumeMale, HumeFemale, '
+                    'ElvaanMale, ElvaanFemale, TaruMale, TaruFemale, Mithra, Galka). Auto-detected; '
+                    'only needed when that fails. Ignored for a DAT with its own skeleton.')
 def cmd(dat_path: str, output, fbx: bool, lod: int, all_parts: bool, list_parts: bool,
         anim, frame: int, alpha_scale: float, mesh_merge_dp: int, no_base: bool, weld: bool,
-        split_tex: bool, zero_coords: bool):
+        split_tex: bool, zero_coords: bool, race):
     """Export skeleton + mesh + textures from a DAT.
 
     DAT_PATH may be a filesystem path or a ROM-relative spec like ROM/128/79
@@ -1195,6 +1211,8 @@ def cmd(dat_path: str, output, fbx: bool, lod: int, all_parts: bool, list_parts:
     Many gear DATs have multiple mesh sections (body parts, not LODs). Use
     --list-parts to see them, --all-parts to export all merged, or --lod N
     to export a specific one. For character entity DATs, --lod 0 is highest detail.
+    Weapons and armor have no skeleton of their own, so they are rigged to the
+    skeleton of the race the DAT belongs to.
 
     By default the mesh is exported in its neutral bind pose; pass --anim idl
     (optionally --frame N) to bake it into an animation pose instead.
@@ -1213,14 +1231,21 @@ def cmd(dat_path: str, output, fbx: bool, lod: int, all_parts: bool, list_parts:
             _click.echo(f"  [{p['index']}] name={p['name']!r:12s}  size={p['size']} bytes")
         return
 
+    if race is not None:
+        from xi.gear.xi_core import RACE_TABLES, match_race
+        race_key = match_race(race)
+        if race_key is None:
+            raise _click.ClickException(f"Unknown race '{race}'. Valid: {', '.join(RACE_TABLES)}")
+        race = race_key
+
     output_dir = output or default_output_dir(dat_path)
     try:
         output_paths = export_dat(dat_path, output_dir, fbx=fbx, lod=lod, all_parts=all_parts,
                                   anim=anim, frame=frame, alpha_scale=alpha_scale,
                                   mesh_merge_dp=mesh_merge_dp, use_base=not no_base, weld=weld,
                                   split_tex=split_tex, write_schema=SCHEMA_GENERATION,
-                                  zero_coords=zero_coords)
-    except ValueError as e:
+                                  zero_coords=zero_coords, race=race)
+    except (FileNotFoundError, ValueError) as e:
         raise _click.ClickException(str(e))
     for output_path in output_paths:
         _click.echo(f'Exported: {output_path}')

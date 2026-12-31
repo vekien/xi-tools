@@ -487,3 +487,39 @@ def detect_gear(spec, tables=None) -> tuple:
     raise ValueError(
         f"{dat} is not a registered gear model — no race/slot table references it "
         f"(it may be a monster, zone, or UI DAT)")
+
+
+# Two-letter race codes in a gear DAT's 0x01 header names: armour "1hf_" (slot digit
+# + code), weapons "00hm" / "51tr" and "hm_b". Checked against every DAT the tables
+# above register (23,170): one race named in 22,854 of them, wrong in 2. Texture names
+# carry the codes too, but weapons share textures between races, so they don't count.
+_HEADER_RACE_CODES = {
+    'hm': 'HumeMale', 'hf': 'HumeFemale', 'em': 'ElvaanMale', 'ef': 'ElvaanFemale',
+    'tr': 'TaruMale', 'tm': 'TaruMale', 'tf': 'TaruFemale', 'tl': 'TaruMale',
+    'mt': 'Mithra', 'gl': 'Galka',
+}
+_HEADER_RACE_RE = re.compile(r'^(?:\d([a-z]{2})_|\d\d([a-z]{2})|([a-z]{2})_)')
+
+
+def race_from_headers(sections) -> str | None:
+    """The race a gear DAT's own header names say it was made for, or None when they
+    name none, or races with different skeletons. The Taru pair share one skeleton, so
+    either name is good for finding it."""
+    races = set()
+    for s in sections:
+        m = _HEADER_RACE_RE.match(s.name.lower()) if s.type_code == 0x01 else None
+        race = _HEADER_RACE_CODES.get(next(filter(None, m.groups()))) if m else None
+        if race:
+            races.add(race)
+    if len({RACE_SKELETON_DATS[r] for r in races}) != 1:
+        return None
+    return sorted(races)[0]
+
+
+def detect_gear_race(dat_path, sections) -> str | None:
+    """The race whose skeleton a gear DAT is rigged to: from the gear tables by its ROM
+    path, else (custom gear, a loose file) from its header names. None if neither says."""
+    try:
+        return detect_gear(dat_path)[0]
+    except ValueError:
+        return race_from_headers(sections)

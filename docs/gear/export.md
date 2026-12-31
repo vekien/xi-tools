@@ -92,4 +92,4 @@ The `model_id` is the value stored in the item database
 
 - **`xi gear import`** — re-import an edited GLB back into the gear DAT
 - **`xi gear json`** — list all gear model IDs and their DAT paths
-- **`xi mesh export`** — same pipeline, for monster/NPC models
+- **`xi mesh export`** — same pipeline, by DAT path, for any model (gear included)

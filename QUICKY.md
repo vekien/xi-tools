@@ -71,6 +71,7 @@ xi dats undo                     # --apply-db: also revert an ability's DB row a
 ```text
 # 1. Export source DAT to editable GLB (+ split textures + FBX)
 xi mesh export ROM/351/102 --split-tex --fbx
+xi mesh export ROM/93/114 --all-parts     # weapon / armor: rigged to its race's skeleton (--race to override)
 
 # 2. Prepare a project manifest — writes projects/battle_worn_byakko.json
 xi dats prepare exports/mesh/rom/351/102/102_schema.json --project battle_worn_byakko --replace
