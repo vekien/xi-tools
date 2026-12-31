@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from xi.common.xi_section import MAX_SECTION_UNITS
-from xi.xi_config import BLENDER_PATH, read_path_for
+from xi.common.xi_blender import find_blender
+from xi.xi_config import read_path_for
 from xi.utils.xi_core import DEFAULT_ALPHA_SCALE, encode_png_rgba, scale_alpha
 
 _GLTF_TO_FBX_SCRIPT = Path(__file__).with_name("xi_gltf_to_fbx.py")
@@ -1360,11 +1361,7 @@ def convert_gltf_to_fbx(gltf_path: Path) -> Path:
     exporter's converter deliberately bakes none. Textures are not included; the anim
     glTF carries none.
     """
-    blender = Path(BLENDER_PATH)
-    if not blender.is_file():
-        raise ValueError(
-            f"Blender not found at {blender}. Set BLENDER_PATH to your blender.exe to use --fbx."
-        )
+    blender = find_blender()
 
     fbx_path = gltf_path.with_suffix(".fbx")
     completed = subprocess.run(
@@ -1393,10 +1390,7 @@ def convert_gltf_to_fbx_batch(pairs, progress=None, chunk_size: int = 1000):
     pairs = list(pairs)
     if not pairs:
         return 0, 0
-    blender = Path(BLENDER_PATH)
-    if not blender.is_file():
-        raise ValueError(
-            f"Blender not found at {blender}. Set BLENDER_PATH to your blender.exe to use --fbx.")
+    blender = find_blender()
 
     import tempfile
 

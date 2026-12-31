@@ -18,7 +18,8 @@ import click
 
 from xi.common.xi_section import MAX_SECTION_UNITS
 from xi.entity.mesh.xi_export import resolve_dat_path, SECTION_TYPE_NAMES
-from xi.xi_config import BLENDER_PATH, XI_TOOLS_DIR, FFXI_DIR
+from xi.common.xi_blender import BlenderNotFound, find_blender
+from xi.xi_config import XI_TOOLS_DIR, FFXI_DIR
 from xi.zone.xi_list import get_zone_entries
 from xi.zone.xi_objects import DEFAULT_OBJECT_FOOTPRINT, build_payload, list_objects
 
@@ -263,10 +264,12 @@ def zone_fbx(fbx, collision, skip_sky, use_base, rooms, skip_existing, workers, 
       xi batch zone_fbx --filter jeuno --limit 3
       xi batch zone_fbx --no-fbx           # glb + collision only (no Blender)
     """
-    if fbx and not Path(BLENDER_PATH).is_file():
-        raise click.ClickException(
-            f"Blender not found at {BLENDER_PATH}. Set BLENDER_PATH to your blender.exe, "
-            f"or pass --no-fbx to export .glb + collision only.")
+    if fbx:
+        try:
+            # In the environment, so the worker processes don't each look it up again.
+            os.environ["BLENDER_PATH"] = str(find_blender())
+        except BlenderNotFound as e:
+            raise click.ClickException(f"{e} Or pass --no-fbx to export .glb + collision only.")
 
     try:
         targets = _zone_targets(rooms, name_filter)
@@ -361,6 +364,8 @@ def _render_icons(jobs: list, render_size: int, samples: int, workers: int) -> N
     click.echo(f"Rendering {len(jobs)} icon(s) at {render_size}px via Blender "
                f"[{len(chunks)} session(s)]...")
 
+    blender = find_blender()
+
     def _run(idx_chunk):
         idx, chunk = idx_chunk
         fd, jf = tempfile.mkstemp(suffix=f"_icons{idx}.json", text=True)
@@ -368,7 +373,7 @@ def _render_icons(jobs: list, render_size: int, samples: int, workers: int) -> N
             json.dump(chunk, f)
         try:
             done = subprocess.run(
-                [str(BLENDER_PATH), "-b", "--python", str(_ICON_SCRIPT), "--",
+                [str(blender), "-b", "--python", str(_ICON_SCRIPT), "--",
                  jf, str(render_size), str(samples)],
                 capture_output=True, text=True)
             tail = next((ln for ln in reversed((done.stdout or "").splitlines())
@@ -506,9 +511,10 @@ def zone_asset_icons(output_dir, objects_dir, size, fmt, webp_quality, supersamp
         raise click.ClickException(
             "--webgl is not implemented yet — Blender is the default renderer. "
             "(Planned: drive the web editor's three.js for viewer-identical icons.)")
-    if not Path(BLENDER_PATH).is_file():
-        raise click.ClickException(
-            f"Blender not found at {BLENDER_PATH}. Set BLENDER_PATH to your blender.exe.")
+    try:
+        os.environ["BLENDER_PATH"] = str(find_blender())   # for the worker processes
+    except BlenderNotFound as e:
+        raise click.ClickException(str(e))
     if size < 1:
         raise click.ClickException("--size must be >= 1")
 

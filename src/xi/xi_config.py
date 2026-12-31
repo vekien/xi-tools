@@ -114,7 +114,7 @@ def apply_env_overrides(values: dict[str, str]) -> None:
     FFXI_DIR = os.environ.get('FFXI_DIR', '')
     FFXI_PIVOT_DIR = os.environ.get('FFXI_PIVOT_DIR', '')
     FFXI_HD_DIR = os.environ.get('FFXI_HD_DIR', '')
-    BLENDER_PATH = os.environ.get('BLENDER_PATH', BLENDER_PATH)
+    BLENDER_PATH = os.environ.get('BLENDER_PATH', '')
     XI_SERVER_DIR = os.environ.get('XI_SERVER_DIR') or None
     XI_NAVMESH_DIR = os.environ.get('XI_NAVMESH_DIR') or None
     _refresh_db_globals()
@@ -323,9 +323,9 @@ def server_zone_command_lua() -> Path | None:
 TEXCONV_PATH = os.environ.get('TEXCONV_PATH',
     'texconv' if _IS_LINUX else os.path.join(XI_TOOLS_DIR, 'misc', 'texconv.exe'))
 
-BLENDER_PATH = os.environ.get('BLENDER_PATH',
-    os.path.join(XI_TOOLS_DIR, 'bin', 'blender-flatpak')
-    if _IS_LINUX else r'C:\\Program Files\\Blender Foundation\\Blender 5.1\\blender.exe')
+# Empty: xi.common.xi_blender finds the installed one. Run Blender through its
+# find_blender(), never through this path.
+BLENDER_PATH = os.environ.get('BLENDER_PATH', '')
 
 # Hard ceiling for injected texture dimensions (power-of-two). Applies to both
 # entity meshes and zone meshes — custom textures are encoded at their SOURCE

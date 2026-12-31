@@ -72,7 +72,7 @@ xi --help
 | `FFXI_DIR` | FFXI game install — tools read **and** write here |
 | `FFXI_HD_DIR` | HD asset-pack DAT root (publish-to-HD / HD preview) |
 | `FFXI_PIVOT_DIR` | Ashita/XIPivot override DAT root (keeps F/V tables in sync) |
-| `BLENDER_PATH` | Path to `blender.exe` — mesh/anim editing + FBX |
+| `BLENDER_PATH` | Path to `blender.exe`, for FBX. Optional: the newest installed Blender is [found by itself](docs/blender.md) |
 | `CUSTOM_FTABLE` | ROM name for the custom namespace (default: `ROM10`) |
 | `XI_VGMSTREAM` | `vgmstream-cli` for ATRAC3 (`xi audio`); else from `PATH` |
 | `XI_SERVER_DIR` | Local LSB/server checkout root (`xi zone new`, server helpers) |

@@ -458,7 +458,7 @@ into the armature and mesh, and the skeleton root stays the origin.
 ## Requirements & limits
 
 - Needs `FFXiMain.dll` at `FFXI_DIR` (the decryption key tables are read from it).
-- Needs Blender (`BLENDER_PATH`) for the `--fbx` step; omit `--fbx` to skip it.
+- Needs [Blender](../blender.md) for the `--fbx` step; omit `--fbx` to skip it.
 - LOD: objects with `_l`/`_m`/`_h` ids resolve to the highest-detail mesh.
 - Vertex colours (FFXI baked lighting) are written as `COLOR_0`. By default the
   FFXI ×2 modulate is folded in (for shaderless DCC viewers); `--vertex-color raw`

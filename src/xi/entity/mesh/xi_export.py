@@ -43,7 +43,8 @@ from xi.entity.anim.xi_export import (
     resolve_corner_vertex,
     rigid_inverse_matrix,
 )
-from xi.xi_config import BLENDER_PATH, XI_TOOLS_DIR, FFXI_DIR, SCHEMA_GENERATION, read_path_for
+from xi.common.xi_blender import find_blender
+from xi.xi_config import XI_TOOLS_DIR, FFXI_DIR, SCHEMA_GENERATION, read_path_for
 from xi.utils.xi_core import DEFAULT_ALPHA_SCALE, encode_png_rgba, scale_alpha
 
 _GLB_TO_FBX_SCRIPT = Path(__file__).with_name("xi_glb_to_fbx.py")
@@ -877,11 +878,7 @@ def convert_glb_to_fbx_zeroed(glb_path: Path, bake_anim: bool = False,
 def _run_glb_to_fbx(glb_path: Path, bake_anim: bool, merge_distance: float,
                     linear_colors: bool, zero_coords: bool,
                     opaque_twins: bool = True) -> Tuple[Path, str]:
-    blender = Path(BLENDER_PATH)
-    if not blender.is_file():
-        raise ValueError(
-            f"Blender not found at {blender}. Set BLENDER_PATH to your blender.exe to use --fbx."
-        )
+    blender = find_blender()
 
     fbx_path = glb_path.with_suffix(".fbx")
     tex_dir = str(glb_path.parent.resolve())
@@ -917,11 +914,7 @@ def convert_glb_to_fbx_alpha_split(glb_path: Path, decal_offset: float = 0.00001
     ``linear_colors`` and ``opaque_twins`` as for :func:`convert_glb_to_fbx`, applied
     to both files.
     """
-    blender = Path(BLENDER_PATH)
-    if not blender.is_file():
-        raise ValueError(
-            f"Blender not found at {blender}. Set BLENDER_PATH to your blender.exe to use --alpha-split-mesh."
-        )
+    blender = find_blender()
 
     fbx_path = glb_path.with_suffix(".fbx")
     alpha_path = fbx_path.with_name(f"{fbx_path.stem}_A.fbx")

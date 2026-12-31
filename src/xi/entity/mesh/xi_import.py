@@ -25,7 +25,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from xi.common.xi_section import encode_section_meta
-from xi.xi_config import BLENDER_PATH, TEXTURE_CLAMP, editable_dat, read_path_for
+from xi.common.xi_blender import find_blender
+from xi.xi_config import TEXTURE_CLAMP, editable_dat, read_path_for
 from xi.entity.mesh.xi_export import (
     SECTION_TYPE_SKELETON,
     SECTION_TYPE_SKELETON_MESH,
@@ -44,7 +45,7 @@ from xi.entity.anim.xi_export import (
     rotate_vec3,
 )
 
-_FBX_TO_GLTF_SCRIPT = Path(__file__).with_name("_fbx_to_gltf.py")
+_FBX_TO_GLTF_SCRIPT = Path(__file__).with_name("xi_fbx_to_gltf.py")
 
 # Blender bakes its Y-up→Z-up import correction into vertex positions on
 # re-export, so round-tripped positions need Y and Z negated to get back to
@@ -1277,9 +1278,7 @@ def _legacy_default_output_dir(dat_path: Path) -> Path:
 
 
 def convert_fbx_to_gltf(fbx_path: Path, out_dir: Path) -> Path:
-    blender = Path(BLENDER_PATH)
-    if not blender.is_file():
-        raise ValueError(f"Blender not found at {blender}. Set BLENDER_PATH to your blender.exe.")
+    blender = find_blender()
     gltf_path = out_dir / f"{fbx_path.stem}.gltf"
     completed = subprocess.run(
         [str(blender), "-b", "--python", str(_FBX_TO_GLTF_SCRIPT), "--", str(fbx_path), str(gltf_path)],

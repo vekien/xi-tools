@@ -56,7 +56,8 @@ FBX is **not** produced by default.
   detected (see below). Ignored for a DAT with its own skeleton.
 - `--output <dir>` — override the output directory
 
-The FBX conversion shells out to Blender (`BLENDER_PATH` in `config.py`).
+The FBX conversion runs Blender: the newest one installed, or the one `BLENDER_PATH` names
+(see [Blender](../blender.md)).
 
 ### Weapons and armor
 

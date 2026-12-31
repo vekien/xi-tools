@@ -3337,28 +3337,10 @@ def _env_status(params: dict) -> dict:
 
 
 def _env_detect_blender(params: dict) -> dict:
-    """Best-effort Blender executable discovery (Windows Program Files)."""
-    import glob as _glob
-    cands: list[str] = []
-    if sys.platform == "win32":
-        patterns = [
-            r"C:\Program Files\Blender Foundation\Blender *\blender.exe",
-            r"C:\Program Files (x86)\Blender Foundation\Blender *\blender.exe",
-        ]
-        for pat in patterns:
-            cands.extend(sorted(_glob.glob(pat), reverse=True))
-    which = shutil.which("blender") or shutil.which("blender.exe")
-    if which:
-        cands.insert(0, which)
-    # de-dupe preserve order
-    seen: set[str] = set()
-    uniq = []
-    for c in cands:
-        k = c.lower()
-        if k not in seen and Path(c).is_file():
-            seen.add(k)
-            uniq.append(c)
-    return {"ok": True, "path": uniq[0] if uniq else "", "candidates": uniq}
+    """Every installed Blender, newest first, as ``xi`` itself finds them."""
+    from xi.common.xi_blender import installed_blenders
+    found = [str(p) for p in installed_blenders()]
+    return {"ok": True, "path": found[0] if found else "", "candidates": found}
 
 
 def _env_pick_path(params: dict) -> dict:

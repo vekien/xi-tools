@@ -159,6 +159,7 @@ Reach for these before writing any path, table or file logic:
 | Gear race / slot / model id ↔ DAT | `xi.gear.xi_export.resolve_gear_target`, `resolve_gear_dat`; `xi.gear.xi_core.detect_gear`, `normalize_dat` |
 | Pivot folder and table sizes | `xi.ftable.xi_expand.pivot_root`, `table_roots`, `sync_pivot_from_base` |
 | Placing a DAT at a file_id in a build | `xi.dats.xi_dats._place_raw_dat_in_build` |
+| The Blender to run | `xi.common.xi_blender.find_blender` |
 
 Some areas carry their own small resolver (the event and dialogue commands take a file,
 a zone id or a zone name). When you work in that area, use its resolver. Don't add

@@ -40,7 +40,8 @@ xi run FILE [--dry-run] [-k] [--start N]   # replay a file of `xi …` lines (sk
   Most `import` commands find the matching export automatically when you omit the model.
   `exports/` is the user's master art — never overwrite it with test output.
 - Some UI/title commands take `--ffxi DIR` to target a pivot/override tree for one call.
-- Blender (`BLENDER_PATH`) is needed only for `--fbx` and FBX→GLB conversion.
+- Blender is needed only for `--fbx` and FBX→GLB conversion. The newest installed one is found
+  by itself; `BLENDER_PATH` picks a particular one (`docs/blender.md`).
 
 ## 2. FFXI quirks you must know
 
