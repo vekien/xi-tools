@@ -36,6 +36,7 @@ generated zones on a September 2026 client:
 """
 from __future__ import annotations
 
+import gc
 import json
 import struct
 from pathlib import Path
@@ -77,6 +78,19 @@ def _inside(inner, outer, eps: float = 1e-3) -> bool:
 
 
 def check_zone(data: bytes, table1: bytes, table2: bytes, base_blocks=None) -> dict:
+    """:func:`_check_zone` with the garbage collector off: reading a mesh makes millions of
+    small tuples and no cycles, and the collector went over them again and again (nearly all
+    of the time a big zone took)."""
+    was = gc.isenabled()
+    gc.disable()
+    try:
+        return _check_zone(data, table1, table2, base_blocks)
+    finally:
+        if was:
+            gc.enable()
+
+
+def _check_zone(data: bytes, table1: bytes, table2: bytes, base_blocks=None) -> dict:
     """``{"problems": [...], "notes": [...], "info": {...}}`` for a zone model DAT's bytes.
     ``table1`` / ``table2``: the zone key tables (xi.zone.xi_decrypt.load_key_tables).
     ``base_blocks``: the base zone's ZoneDef block grid ``(x blocks, z blocks, block width,
@@ -119,12 +133,12 @@ def check_zone(data: bytes, table1: bytes, table2: bytes, base_blocks=None) -> d
         if s.type_code == SECTION_ZONE_MESH:
             decrypt_zone_mesh(buf, s.data_start, table1, table2)
             try:
-                name, prims = parse_zone_mesh_section(buf, s)
+                name, _ = parse_zone_mesh_section(buf, s)
             except (struct.error, IndexError, ValueError):
                 problems.append(f"the mesh section at {s.start:#x} doesn't parse")
                 continue
             if name:
-                meshes.setdefault(name, prims)
+                meshes.setdefault(name, True)       # only the names are asked for: a big zone's corners fill gigabytes
     info["meshes"] = len(meshes)
     textures = {bytes(buf[s.data_start + 1:s.data_start + 0x11]).split(b"\0", 1)[0].decode("ascii", "replace").strip()
                 for s in sections if s.type_code == SECTION_TEXTURE}
