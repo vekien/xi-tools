@@ -171,90 +171,54 @@ class TextureImage:
 # ---------------------------------------------------------------------------
 
 
-def _dxt_rgb565(value: int) -> Tuple[int, int, int]:
-    r = (value >> 11 & 0x1F) * 255 // 31
-    g = (value >> 5 & 0x3F) * 255 // 63
-    b = (value & 0x1F) * 255 // 31
-    return r, g, b
+def _dxt_blocks(reader: Reader, width: int, height: int, size: int):
+    """The next picture's blocks as rows of ``size`` bytes, the reader moved past them."""
+    import numpy as np
+    n = ((width + 3) // 4) * ((height + 3) // 4)
+    if reader.pos + n * size > len(reader.data):
+        raise struct.error(f"a {width}x{height} DXT picture runs past the end of the data")
+    raw = np.frombuffer(reader.data, np.uint8, n * size, reader.pos).reshape(n, size)
+    reader.pos += n * size
+    return raw
+
+
+def _dxt_colours(raw, width: int, height: int, alpha, punch: bool) -> bytes:
+    """Blocks' colour halves (n x 8 bytes) to RGBA. ``alpha``: n x 16 texels, or None for
+    opaque; ``punch``: DXT1's fourth colour is a hole where the first isn't the larger."""
+    import numpy as np
+    n = len(raw)
+    ends = raw[:, :4].copy().view("<u2").astype(np.int32)            # n x 2
+    ch = np.stack([(ends >> 11 & 0x1F) * 255 // 31, (ends >> 5 & 0x3F) * 255 // 63, (ends & 0x1F) * 255 // 31], 2)
+    a, b = ch[:, 0], ch[:, 1]
+    table = np.full((n, 4, 4), 255, np.uint8)                        # block, colour, channel
+    table[:, 0, :3], table[:, 1, :3] = a, b
+    table[:, 2, :3], table[:, 3, :3] = (2 * a + b) // 3, (a + 2 * b) // 3
+    if punch:
+        hole = ends[:, 0] <= ends[:, 1]
+        table[hole, 2, :3] = ((a + b) // 2)[hole]
+        table[hole, 3] = 0
+    # The index word is read big-endian from its top bits down with x reversed: row j is
+    # byte j, and x its bits 2x and 2x+1.
+    index = (raw[:, 4:8, None] >> np.arange(0, 8, 2, dtype=np.uint8)) & 3
+    texels = table[np.arange(n)[:, None], index.reshape(n, 16)]
+    if alpha is not None:
+        texels[:, :, 3] = alpha
+    bw, bh = (width + 3) // 4, (height + 3) // 4
+    return texels.reshape(bh, bw, 4, 4, 4).swapaxes(1, 2).reshape(bh * 4, bw * 4, 4)[:height, :width].tobytes()
 
 
 def decode_dxt1(reader: Reader, width: int, height: int) -> bytes:
-    buffer = bytearray(width * height * 4)
-    for y1 in range(0, height, 4):
-        for x1 in range(0, width, 4):
-            c0 = reader.u16()
-            c1 = reader.u16()
-            r = [0, 0, 0, 0]
-            g = [0, 0, 0, 0]
-            b = [0, 0, 0, 0]
-            a = [255, 255, 255, 255]
-            r[0], g[0], b[0] = _dxt_rgb565(c0)
-            r[1], g[1], b[1] = _dxt_rgb565(c1)
-            if c0 > c1:
-                for ch in (r, g, b):
-                    ch[2] = (2 * ch[0] + ch[1]) // 3
-                    ch[3] = (ch[0] + 2 * ch[1]) // 3
-            else:
-                for ch in (r, g, b):
-                    ch[2] = (ch[0] + ch[1]) // 2
-                    ch[3] = 0
-                a[3] = 0
-
-            indices = struct.unpack_from(">I", reader.data, reader.pos)[0]
-            reader.pos += 4
-            count = 15
-            for y in range(y1, y1 + 4):
-                for x in range(x1 + 3, x1 - 1, -1):
-                    idx = (indices >> (2 * count)) & 0x3
-                    count -= 1
-                    if y >= height or x >= width:
-                        continue
-                    dest = 4 * y * width + 4 * x
-                    buffer[dest + 0] = r[idx]
-                    buffer[dest + 1] = g[idx]
-                    buffer[dest + 2] = b[idx]
-                    buffer[dest + 3] = a[idx]
-    return bytes(buffer)
+    return _dxt_colours(_dxt_blocks(reader, width, height, 8), width, height, None, True)
 
 
 def decode_dxt3(reader: Reader, width: int, height: int) -> bytes:
-    buffer = bytearray(width * height * 4)
-    for y1 in range(0, height, 4):
-        for x1 in range(0, width, 4):
-            # Standard DXT3 alpha: 64-bit little-endian, texel i (row-major in the
-            # block) is nibble i. xim's (a0 << 32) | a1 swapped rows 0<->1 and
-            # 2<->3, streaking every texture whose alpha carries the image.
-            a0 = reader.u32()
-            a1 = reader.u32()
-            alpha = a0 | (a1 << 32)
-            c0 = reader.u16()
-            c1 = reader.u16()
-            r = [0, 0, 0, 0]
-            g = [0, 0, 0, 0]
-            b = [0, 0, 0, 0]
-            r[0], g[0], b[0] = _dxt_rgb565(c0)
-            r[1], g[1], b[1] = _dxt_rgb565(c1)
-            for ch in (r, g, b):
-                ch[2] = (2 * ch[0] + ch[1]) // 3
-                ch[3] = (ch[0] + 2 * ch[1]) // 3
-
-            indices = struct.unpack_from(">I", reader.data, reader.pos)[0]
-            reader.pos += 4
-            count = 15
-            for y in range(y1, y1 + 4):
-                for x in range(x1 + 3, x1 - 1, -1):
-                    idx = (indices >> (2 * count)) & 0x3
-                    count -= 1
-                    i = (y - y1) * 4 + (x - x1)
-                    pixel_alpha = ((alpha >> (4 * i)) & 0xF) * 255 // 16
-                    if y >= height or x >= width:
-                        continue
-                    dest = 4 * y * width + 4 * x
-                    buffer[dest + 0] = r[idx]
-                    buffer[dest + 1] = g[idx]
-                    buffer[dest + 2] = b[idx]
-                    buffer[dest + 3] = pixel_alpha
-    return bytes(buffer)
+    import numpy as np
+    raw = _dxt_blocks(reader, width, height, 16)
+    # Standard DXT3 alpha: 64-bit little-endian, texel i (row-major in the block) is
+    # nibble i. xim's (a0 << 32) | a1 swapped rows 0<->1 and 2<->3, streaking every
+    # texture whose alpha carries the image.
+    nibbles = np.stack([raw[:, :8] & 0xF, raw[:, :8] >> 4], 2).reshape(len(raw), 16).astype(np.int32)
+    return _dxt_colours(raw[:, 8:], width, height, nibbles * 255 // 16, False)
 
 
 def _expand_a1r5g5b5(v: int) -> int:
