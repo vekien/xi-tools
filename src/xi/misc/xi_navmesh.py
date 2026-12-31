@@ -27,6 +27,7 @@ import math
 import os
 import struct
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -280,7 +281,8 @@ def _ensure_glb(dat_path: str, xi_root: Path) -> Path:
     env = os.environ.copy()
     env["XI_TOOLS_DIR"] = str(xi_root)
     result = subprocess.run(
-        ["uv", "run", "xi", "zone", "export", dat_path],
+        # This same Python: the one in the release's python.zip has no uv beside it.
+        [sys.executable, "-m", "xi", "zone", "export", dat_path],
         cwd=xi_root, env=env,
     )
     if result.returncode != 0:

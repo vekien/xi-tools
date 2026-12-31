@@ -41,6 +41,19 @@ uv run xi <command> <arg>
 
 ---
 
+## Run without uv or Python (Windows)
+
+[Releases](https://github.com/vekien/xi-tools/releases) after v1.20.0 also have a `python.zip`: Python with
+all the packages already in it. Unzip it into the same folder as the release zip, then run:
+
+```bat
+venv\Scripts\xi --help
+```
+
+XI Model Viewer unpacks it for you. How it is built: [docs/python_zip.md](docs/python_zip.md).
+
+---
+
 ## Install (optional permanent CLI)
 
 Install once so you can type `xi` instead of `uv run xi`:

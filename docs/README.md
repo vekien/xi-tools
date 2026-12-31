@@ -342,6 +342,7 @@ Core lookup tables and named-DAT catalog.
 | [reference/dat_sections.md](reference/dat_sections.md) | DAT section type reference |
 | [reference/ps2_decomp_crosscheck.md](reference/ps2_decomp_crosscheck.md) | 2003 PS2 client decompile vs. these docs: verified formulas, SE names for event/scheduler opcodes, 2003 packet opcode tables, section-type map |
 | [reference/ps2_beta_2001.md](reference/ps2_beta_2001.md) | 2001 PS2 beta disc (unstripped ELF): SE `RES_TYPE` names for every section code, SE names for all `0x05` generator and `0x07` scheduler opcodes, attach points, hide groups, POL library names and ciphers |
+| [python_zip.md](python_zip.md) | The release's `python.zip`: running `xi` with no uv or Python installed, and how it is built |
 | [ffximain/dll.md](ffximain/dll.md) | `xi dll` category: shared POL1 unpack/pack for FFXiMain / polcore / app |
 | [ffximain/ffximain.md](ffximain/ffximain.md) | FFXiMain.dll: POL1 algorithm, gear groups, model and sub-area file-id formulas, Ghidra |
 | [ffximain/polcore.md](ffximain/polcore.md) | polcore.dll: PlayOnline COM host, IPOLCoreCom, base collision with FFXiMain |

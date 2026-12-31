@@ -18,8 +18,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # python.zip: a Windows Python with the packages in it, so XI Model Viewer and XI Zone
+  # Editor can run xi on a machine with no uv and no Python. Built on Windows because the
+  # script runs the result before it zips it.
+  python:
+    name: Build python.zip
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and test the bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install uv
+          python misc/scripts/build_python_zip.py --output dist/python.zip
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-zip
+          path: dist/python.zip
+          if-no-files-found: error
+
   deploy:
     name: Package and release
+    needs: python
     runs-on: ubuntu-latest
 
     steps:
@@ -101,12 +127,21 @@ jobs:
           path: dist/${{ steps.release.outputs.zip_name }}
           if-no-files-found: error
 
+      - name: Fetch python.zip
+        uses: actions/download-artifact@v4
+        with:
+          name: python-zip
+          path: dist
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release.outputs.tag_name }}
           name: xi-tools v${{ steps.release.outputs.version }}
-          files: dist/${{ steps.release.outputs.zip_name }}
+          # The apps look for the asset by this exact name: python.zip.
+          files: |
+            dist/${{ steps.release.outputs.zip_name }}
+            dist/python.zip
           generate_release_notes: true
           fail_on_unmatched_files: true
 
@@ -129,6 +164,9 @@ jobs:
               echo "| Asset | \`${{ steps.release.outputs.zip_name }}\` ($(du -h "$zip" | cut -f1)) |"
             else
               echo "| Asset | _not built_ |"
+            fi
+            if [[ -f dist/python.zip ]]; then
+              echo "| Asset | \`python.zip\` ($(du -h dist/python.zip | cut -f1)) |"
             fi
             echo ""
             echo "[View release]($release_url)"
