@@ -1176,32 +1176,41 @@ def build_mesh_section(name: str, vertices: List[ImportVertex], primitives: List
 def rebuild_dat(data: bytes, sections: Sequence[Section], new_mesh_sections: Sequence[bytes],
                 new_texture_sections: Sequence[bytes] = (),
                 replace_sections: Optional[Dict[int, bytes]] = None) -> bytes:
-    """Replace the original 0x2A section(s) with the new mesh section(s); insert
-    any new texture sections right after the last existing 0x20 (so they land in
-    the same directory as the model's textures); and swap any sections listed in
+    """Replace the original 0x2A section(s) with the new mesh section(s), with every
+    texture they use written before them; and swap any sections listed in
     ``replace_sections`` (index -> new bytes) in place (used to overwrite edited
-    textures with their re-encoded versions)."""
+    textures with their re-encoded versions).
+
+    The client looks a mesh's textures up by name as it loads the mesh, so one that
+    comes later in the file isn't found and the model draws plain white. Retail DATs
+    keep them in that order (1133 of 1134 references over 287 entity DATs). New
+    textures go in just before the mesh, and the DAT's own that the new mesh uses
+    move up to it from the other meshes' folders (a body in several parts)."""
     replace_sections = replace_sections or {}
     mesh_indices = [i for i, s in enumerate(sections) if s.type_code == SECTION_TYPE_SKELETON_MESH]
     first_mesh = mesh_indices[0]
     drop = set(mesh_indices[1:])
-    tex_indices = [i for i, s in enumerate(sections) if s.type_code == SECTION_TYPE_TEXTURE]
-    insert_after = tex_indices[-1] if tex_indices else first_mesh - 1
+
+    def section_bytes(index: int) -> bytes:
+        section = sections[index]
+        return replace_sections.get(index, data[section.start : section.start + section.size])
+
+    def used(index: int) -> bool:
+        name = data[sections[index].data_start + 1 : sections[index].data_start + 17]
+        reference = struct.pack("<H", 0x8000) + encode_texture_name(name.decode("latin-1").rstrip("\0 "))
+        return any(reference in blob for blob in new_mesh_sections)
+
+    moved = [i for i in range(first_mesh + 1, len(sections))
+             if sections[i].type_code == SECTION_TYPE_TEXTURE and used(i)]
+    drop.update(moved)
 
     output = bytearray()
-    for index, section in enumerate(sections):
+    for index in range(len(sections)):
         if index == first_mesh:
-            for blob in new_mesh_sections:
+            for blob in (*new_texture_sections, *map(section_bytes, moved), *new_mesh_sections):
                 output += blob
-        elif index in drop:
-            continue
-        elif index in replace_sections:
-            output += replace_sections[index]
-        else:
-            output += data[section.start : section.start + section.size]
-        if index == insert_after:
-            for tex in new_texture_sections:
-                output += tex
+        elif index not in drop:
+            output += section_bytes(index)
     return bytes(output)
 
 

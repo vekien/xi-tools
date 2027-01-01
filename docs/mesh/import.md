@@ -56,7 +56,7 @@ triangles) so you can watch the geometry budget.
 ## What is and isn't changed
 
 - **Changed:** the skeleton-mesh section(s) are fully rewritten; new texture
-  sections may be added.
+  sections may be added, and the textures the mesh uses are placed before it.
 - **Untouched:** the skeleton (`0x29`) and animations (`0x2B`). New geometry is
   re-skinned onto the existing bones — keep the armature in your edited file.
 
@@ -143,7 +143,10 @@ or commonly seen in groups.
 
 Retail entity textures are standard DXT3 stored in standard block order, so
 `texconv` output (`TEXCONV_PATH`) is byte-usable. New textures are DXT-encoded
-and wrapped in a `0x20` section inserted alongside the model's existing textures.
+and wrapped in a `0x20` section inserted **before** the mesh. The client looks a
+mesh's textures up by name as it loads the mesh, so one that comes later in the
+file isn't found and the model draws plain white (seen in game). The DAT's own
+textures that the new mesh uses move up to it for the same reason.
 The mesh's `0x8000` texture reference and the section's 16-char name are both
 emitted space-padded so they compare equal. Keep texture dimensions within retail
 norms (≤ ~1024×2048); very large textures may exceed game limits.
