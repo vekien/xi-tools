@@ -217,8 +217,8 @@ def decode_dxt3(reader: Reader, width: int, height: int) -> bytes:
     # Standard DXT3 alpha: 64-bit little-endian, texel i (row-major in the block) is
     # nibble i. xim's (a0 << 32) | a1 swapped rows 0<->1 and 2<->3, streaking every
     # texture whose alpha carries the image.
-    nibbles = np.stack([raw[:, :8] & 0xF, raw[:, :8] >> 4], 2).reshape(len(raw), 16).astype(np.int32)
-    return _dxt_colours(raw[:, 8:], width, height, nibbles * 255 // 16, False)
+    nibbles = np.stack([raw[:, :8] & 0xF, raw[:, :8] >> 4], 2).reshape(len(raw), 16)
+    return _dxt_colours(raw[:, 8:], width, height, nibbles * 17, False)
 
 
 def _expand_a1r5g5b5(v: int) -> int:
