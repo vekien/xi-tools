@@ -183,8 +183,13 @@ format spec but unobserved on entities and not emitted.
 | 0x45 | … | raw DXT blocks |
 
 The DXT block data is **standard** (verified: a retail texture decodes
-identically with a standard DDS decoder), so `texconv` output is byte-usable. The
-engine alpha-tests entity meshes (~69/255 cutout), so DXT3 alpha gives clean
+identically with a standard DDS decoder), so `texconv` output is byte-usable.
+
+DXT3 stores four bits of alpha per texel. PNG export repeats that nibble in
+both halves of the alpha byte, so 0x0 becomes 0, 0x8 becomes 136 and 0xF
+becomes fully opaque (255).
+
+The engine alpha-tests entity meshes (~69/255 cutout), so DXT3 alpha gives clean
 cut-out transparency — author a real alpha channel in the source PNG.
 
 DXT decode/encode details and DDS handling: [../../utils/texture.md](../../utils/texture.md).

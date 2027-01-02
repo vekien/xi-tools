@@ -21,7 +21,7 @@ def test_dxt3_alpha_nibble_i_is_texel_i():
     nibbles = list(range(16))
     block = _alpha_word(nibbles) + struct.pack("<HH", 0xFFFF, 0x0000) + _index_word([0] * 16)
     rgba = decode_dxt3(Reader(block), 4, 4)
-    assert [rgba[4 * i + 3] for i in range(16)] == [n * 255 // 16 for n in nibbles]
+    assert [rgba[4 * i + 3] for i in range(16)] == list(range(0, 256, 17))
 
 
 def test_dxt1_index_i_is_texel_i():
