@@ -29,6 +29,9 @@ uv run xi tex import ROM/1/41              # re-imports every PNG in that folder
 
 - Textures are `0x20` sections. `tex json`/`export` decode them (DXT or palettized)
   to RGBA PNG via the same decoder used by zone/entity export.
+- The PNG's alpha is the DAT's own: DXT3's 16 steps come out as 0, 17, 34 … 255. Most
+  textures keep alpha at [half scale](../mesh/export.md#texture-opacity---alpha-scale)
+  (about 128 is solid), so they look faint in an editor; `tex import` stores what the PNG has.
 - The export path is **auto-derived from the DAT's ROM path** (`exports/tex/rom/1/41/`),
   so it's the same regardless of DAT type — no zone-vs-entity confusion.
 - PNGs are named after the texture's stored name (whitespace → `_`, e.g.
@@ -40,7 +43,8 @@ uv run xi tex import ROM/1/41              # re-imports every PNG in that folder
 
 ## Caveats
 
-- **Re-encoded as DXT** (`0xA1`): DXT3 if the PNG has an alpha channel, else DXT1.
+- **Re-encoded as DXT** (`0xA1`): DXT3 if the PNG has see-through pixels or the
+  DAT's own texture is DXT3, else DXT1.
   Originals that were palettized are replaced by DXT — visually equivalent, but the
   section size changes (the DAT is spliced/rebuilt, all sections preserved).
 - Requires **texconv** for the PNG→DDS step (same dependency as `entity mesh import`).

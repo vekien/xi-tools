@@ -279,6 +279,7 @@ Related: **[xi-model-viewer](https://github.com/vekien/xi-model-viewer)** — We
 
 - Core developers: Vekien, Carver
 - Advanced by: Loxley
+- Bug reports: [Xcior37](https://github.com/Xcior37) ([#41](https://github.com/vekien/xi-tools/issues/41), solid textures exporting see-through, with the fix)
 - Team CatsEyeXI
 
 ---

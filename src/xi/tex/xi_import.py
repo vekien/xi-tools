@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """`xi tex import` — re-encode edited PNGs back into a DAT, matched to their
-`0x20` section by texture name. PNG -> DXT via texconv (DXT3 if alpha, else DXT1).
+`0x20` section by texture name. PNG -> DXT via texconv (DXT3 if alpha or the DAT's own
+texture is DXT3, else DXT1).
 Keeps a `<dat>.base` backup."""
 
 import tempfile
@@ -42,7 +43,10 @@ def import_textures(dat_path: Path, png_paths: List[Path]) -> Dict[str, List[str
                 skipped.append(f"{png.name} (no texture named '{key}')")
                 continue
             s, cc, stored = entry
-            new_sec = encode_png_to_texture_section(cc, stored, png, tmp)
+            # A solid DXT3 texture exports fully opaque, which alone would pick DXT1; zone
+            # textures have to stay DXT3.
+            keep = "DXT3" if data[s.data_start + 0x39:s.data_start + 0x3D] == b"3TXD" else None
+            new_sec = encode_png_to_texture_section(cc, stored, png, tmp, force_format=keep)
             if new_sec is None:
                 skipped.append(f"{png.name} (encode failed — is texconv available?)")
                 continue

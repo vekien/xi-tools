@@ -573,7 +573,7 @@ def drop_hidden_duplicates(prims: List[ZonePrimitive], is_opaque) -> List[ZonePr
 # since the alpha test discards nothing there). The same test drives the wind weights.
 
 CUTOUT_ALPHA = 0.5   # glTF's MASK cutoff, above the client's (xim port) 0.375. FFXI's solid
-                     # texels are raw 0x60-0x7F (0.75-1.0 scaled), well clear of either
+                     # texels are raw 0x60-0x88 (0.75-1.0 scaled), well clear of either
 
 
 def cutout_texels(image: TextureImage, alpha_scale: float = DEFAULT_ALPHA_SCALE):
